@@ -1,0 +1,298 @@
+{
+  "entities": {
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Public school profile and configuration managed by Admin.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "motto": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "ecocashNumber": { "type": "string", "maxLength": 40 },
+        "ecocashMerchant": { "type": "string", "maxLength": 80 },
+        "bankDetails": { "type": "string", "maxLength": 240 },
+        "currentTerm": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
+        "academicYear": { "type": "string", "maxLength": 10 },
+        "headmasterName": { "type": "string", "maxLength": 100 },
+        "welcomeTitle": { "type": "string", "maxLength": 160 },
+        "welcomeMessage": { "type": "string", "maxLength": 1200 },
+        "aboutText": { "type": "string", "maxLength": 2000 },
+        "admissionsText": { "type": "string", "maxLength": 2000 },
+        "logoUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolName", "motto", "city", "phone", "email", "currentTerm", "academicYear"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account metadata and role assignment managed by Admin or parent registration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["admin", "bursar", "teacher", "parent", "student"] },
+        "admissionNumber": { "type": "string", "maxLength": 40 },
+        "childAdmissionNumbers": { "type": "array", "maxLength": 10 },
+        "assignedClassId": { "type": "string", "maxLength": 64 },
+        "assignedClassName": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Academic class from Form 1 to Form 6 with USD fees and subjects.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "level": { "type": "number" },
+        "stream": { "type": "string", "maxLength": 32 },
+        "termFeeUsd": { "type": "number" },
+        "classTeacherId": { "type": "string", "maxLength": 64 },
+        "classTeacherName": { "type": "string", "maxLength": 120 },
+        "subjects": { "type": "array", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "level", "termFeeUsd", "subjects", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Teaching staff directory record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "assignedClassId": { "type": "string", "maxLength": 64 },
+        "assignedClassName": { "type": "string", "maxLength": 64 },
+        "qualification": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "email", "phone", "subject", "assignedClassId", "assignedClassName", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record with parent contact and USD fee balance summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "admissionNumber": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "classId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 64 },
+        "gender": { "type": "string", "enum": ["Male", "Female"] },
+        "dob": { "type": "string", "maxLength": 20 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "parentPhone": { "type": "string", "maxLength": 40 },
+        "parentEmail": { "type": "string", "maxLength": 160 },
+        "feeCharged": { "type": "number" },
+        "feePaid": { "type": "number" },
+        "balance": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "admissionNumber", "fullName", "classId", "className", "gender", "dob", "parentName", "parentPhone", "parentEmail", "feeCharged", "feePaid", "balance", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "USD fee payment recorded by Bursar or Admin with receipt number.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 80 },
+        "receiptNumber": { "type": "string", "maxLength": 40 },
+        "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "admissionNumber": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "method": { "type": "string", "enum": ["Cash", "EcoCash", "Bank", "Paynow"] },
+        "term": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
+        "academicYear": { "type": "string", "maxLength": 10 },
+        "balanceAfter": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 80 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "receiptNumber", "studentId", "admissionNumber", "studentName", "classId", "className", "amount", "date", "method", "term", "academicYear", "balanceAfter", "recordedByUid", "recordedByName", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Single student daily attendance status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 64 },
+        "admissionNumber": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Late"] },
+        "term": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "admissionNumber", "studentName", "classId", "className", "date", "status", "term", "recordedByUid", "recordedByName", "updatedAt"]
+    },
+    "SubjectResult": {
+      "title": "SubjectResult",
+      "description": "Student marks for a subject in a term.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 64 },
+        "admissionNumber": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "term": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
+        "academicYear": { "type": "string", "maxLength": 10 },
+        "test1": { "type": "number" },
+        "test2": { "type": "number" },
+        "exam": { "type": "number" },
+        "total": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 4 },
+        "teacherComment": { "type": "string", "maxLength": 240 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "admissionNumber", "studentName", "classId", "className", "subject", "term", "academicYear", "test1", "test2", "exam", "total", "grade", "recordedByUid", "recordedByName", "updatedAt"]
+    },
+    "ReportSummary": {
+      "title": "ReportSummary",
+      "description": "Aggregated term report summary with average, class position, and comments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 64 },
+        "admissionNumber": { "type": "string", "maxLength": 40 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "term": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
+        "academicYear": { "type": "string", "maxLength": 10 },
+        "average": { "type": "number" },
+        "overallGrade": { "type": "string", "maxLength": 4 },
+        "classPosition": { "type": "number" },
+        "classSize": { "type": "number" },
+        "teacherComment": { "type": "string", "maxLength": 400 },
+        "headComment": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "admissionNumber", "classId", "term", "academicYear", "average", "overallGrade", "classPosition", "classSize", "teacherComment", "headComment", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "School notice targeted to all parents, a specific class, or parents with balances.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "audience": { "type": "string", "enum": ["all", "class", "balance"] },
+        "targetClassId": { "type": "string", "maxLength": 64 },
+        "targetClassName": { "type": "string", "maxLength": 64 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "audience", "authorUid", "authorName", "createdAt"]
+    },
+    "Timetable": {
+      "title": "Timetable",
+      "description": "Weekly period timetable for a class.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 64 },
+        "periods": { "type": "array", "maxLength": 12 },
+        "schedule": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "className", "periods", "schedule", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Public admissions application or contact message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 80 },
+        "type": { "type": "string", "enum": ["admission", "contact"] },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "classApplied": { "type": "string", "maxLength": 64 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["new", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "fullName", "phone", "email", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "Public school settings document (settings/school)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles keyed by Firebase Auth UID (admin, bursar, teacher, parent, student)."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Classes Form 1 to Form 6, term fees in USD, and subjects."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "School teachers directory."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Enrolled students with parent contacts and live fee balance."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "USD fee payments and receipts."
+    },
+    "/attendanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by date and student ID."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/SubjectResult" },
+      "description": "Subject test and exam marks per student per term."
+    },
+    "/reportSummaries/{summaryId}": {
+      "schema": { "$ref": "#/entities/ReportSummary" },
+      "description": "Calculated report card summaries with average, grade, position, and comments."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Targeted school announcements."
+    },
+    "/timetables/{classId}": {
+      "schema": { "$ref": "#/entities/Timetable" },
+      "description": "Weekly timetable per class."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Public admissions applications and contact enquiries."
+    }
+  }
+}

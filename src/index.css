@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --color-crest-950: #06281e;
+  --color-crest-900: #0b3d2e;
+  --color-crest-800: #0f5132;
+  --color-crest-700: #146c43;
+  --color-crest-600: #198754;
+  --color-crest-100: #e5f1ea;
+  --color-crest-50: #f2f7f4;
+
+  --color-gold-800: #7c5607;
+  --color-gold-700: #996b0c;
+  --color-gold-600: #b8860b;
+  --color-gold-500: #c9972c;
+  --color-gold-400: #dbb04f;
+  --color-gold-100: #f7eed6;
+  --color-gold-50: #fcf8ee;
+
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  button, a, select, input, textarea {
+    outline-color: #c9972c;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #c9972c;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f2f7f4;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #b8cec2;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8aaea0;
+}
+
+/* Ensure print views look crisp if user prints directly */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
