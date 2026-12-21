@@ -2,21 +2,21 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-crest-950: #06281e;
-  --color-crest-900: #0b3d2e;
-  --color-crest-800: #0f5132;
-  --color-crest-700: #146c43;
-  --color-crest-600: #198754;
-  --color-crest-100: #e5f1ea;
-  --color-crest-50: #f2f7f4;
+  --color-crest-950: #053318;
+  --color-crest-900: #074422;
+  --color-crest-800: #006b2e;
+  --color-crest-700: #007a33;
+  --color-crest-600: #008a3d;
+  --color-crest-100: #e5f5eb;
+  --color-crest-50: #f3faf5;
 
-  --color-gold-800: #7c5607;
-  --color-gold-700: #996b0c;
-  --color-gold-600: #b8860b;
-  --color-gold-500: #c9972c;
-  --color-gold-400: #dbb04f;
-  --color-gold-100: #f7eed6;
-  --color-gold-50: #fcf8ee;
+  --color-gold-800: #7f5d10;
+  --color-gold-700: #9f7518;
+  --color-gold-600: #b58923;
+  --color-gold-500: #c69b33;
+  --color-gold-400: #d8b356;
+  --color-gold-100: #f7f0db;
+  --color-gold-50: #fcf9ef;
 
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-serif: "Lora", Georgia, "Times New Roman", serif;
@@ -31,8 +31,8 @@
   }
 
   .dark body {
-    background-color: #0b1b15;
-    color: #e7f2ec;
+    background-color: #081c11;
+    color: #e7f4ec;
   }
 
   h1, h2, h3 {
@@ -40,7 +40,7 @@
   }
 
   button, a, select, input, textarea {
-    outline-color: #c9972c;
+    outline-color: #c69b33;
   }
 
   button:focus-visible,
@@ -48,13 +48,25 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #c9972c;
+    outline: 2px solid #c69b33;
     outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.fifc-lattice {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(135deg, rgba(0, 138, 61, 0.04) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(0, 138, 61, 0.04) 25%, transparent 25%),
+    linear-gradient(45deg, rgba(0, 138, 61, 0.03) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(0, 138, 61, 0.03) 25%, #f9fcfa 25%);
+  background-position: 18px 0, 18px 0, 0 0, 0 0;
+  background-size: 36px 36px;
+  background-repeat: repeat;
 }
 
 /* Custom subtle scrollbars */

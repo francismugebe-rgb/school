@@ -99,7 +99,50 @@ export async function fetchSchoolSettings(): Promise<SchoolSettings> {
   try {
     const snap = await getDoc(doc(db, 'settings', 'school'));
     if (snap.exists()) {
-      return { ...DEFAULT_SCHOOL_SETTINGS, ...(snap.data() as SchoolSettings) };
+      const data = snap.data() as SchoolSettings;
+      const isLegacyDefault =
+        !data.schoolName ||
+        data.schoolName.trim().toLowerCase() === 'emerald crest college';
+      if (isLegacyDefault) {
+        return {
+          ...DEFAULT_SCHOOL_SETTINGS,
+          ...data,
+          schoolName: DEFAULT_SCHOOL_SETTINGS.schoolName,
+          motto:
+            !data.motto || data.motto.toLowerCase().includes('knowledge, integrity')
+              ? DEFAULT_SCHOOL_SETTINGS.motto
+              : data.motto,
+          phone:
+            !data.phone || data.phone.includes('701 482')
+              ? DEFAULT_SCHOOL_SETTINGS.phone
+              : data.phone,
+          email:
+            !data.email || data.email.toLowerCase().includes('emeraldcrest')
+              ? DEFAULT_SCHOOL_SETTINGS.email
+              : data.email,
+          ecocashMerchant:
+            !data.ecocashMerchant || data.ecocashMerchant.toLowerCase().includes('emerald crest')
+              ? DEFAULT_SCHOOL_SETTINGS.ecocashMerchant
+              : data.ecocashMerchant,
+          welcomeTitle:
+            !data.welcomeTitle || data.welcomeTitle.includes('tomorrow’s leaders')
+              ? DEFAULT_SCHOOL_SETTINGS.welcomeTitle
+              : data.welcomeTitle,
+          welcomeMessage:
+            !data.welcomeMessage || data.welcomeMessage.toLowerCase().includes('emerald crest')
+              ? DEFAULT_SCHOOL_SETTINGS.welcomeMessage
+              : data.welcomeMessage,
+          aboutText:
+            !data.aboutText || data.aboutText.toLowerCase().includes('emerald crest')
+              ? DEFAULT_SCHOOL_SETTINGS.aboutText
+              : data.aboutText,
+          logoUrl:
+            !data.logoUrl || data.logoUrl.includes('school_crest_logo')
+              ? 'fifc-crest'
+              : data.logoUrl,
+        };
+      }
+      return { ...DEFAULT_SCHOOL_SETTINGS, ...data };
     }
     return DEFAULT_SCHOOL_SETTINGS;
   } catch {

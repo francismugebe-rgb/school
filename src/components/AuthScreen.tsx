@@ -258,8 +258,8 @@ export function AuthScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAF8] flex flex-col">
-      <header className="bg-white border-b border-[#DDE8E2]">
+    <div className="min-h-screen fifc-lattice flex flex-col">
+      <header className="bg-white border-b-2 border-[#C69B33]/40 shadow-xs">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-[72px] flex items-center justify-between gap-4">
           <SchoolLogo
             logoUrl={school.logoUrl}
@@ -269,7 +269,7 @@ export function AuthScreen({
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#0B3D2E] hover:bg-[#EBF3EE] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#007A33] hover:bg-[#EAF6EE] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             Back to Website

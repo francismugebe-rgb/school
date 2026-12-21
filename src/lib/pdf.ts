@@ -10,11 +10,41 @@ import {
 } from '../types';
 import { formatUsd, getGradeLabel, ordinalSuffix } from './grading';
 
-const CREST_GREEN: [number, number, number] = [11, 61, 46];
-const ACCENT_GOLD: [number, number, number] = [201, 151, 44];
-const LIGHT_SAGE: [number, number, number] = [242, 247, 244];
-const INK_DARK: [number, number, number] = [23, 36, 31];
-const INK_MUTED: [number, number, number] = [79, 99, 91];
+const CREST_GREEN: [number, number, number] = [0, 122, 51];
+const ACCENT_GOLD: [number, number, number] = [198, 155, 51];
+const LIGHT_SAGE: [number, number, number] = [243, 250, 245];
+const INK_DARK: [number, number, number] = [17, 36, 25];
+const INK_MUTED: [number, number, number] = [69, 95, 80];
+
+function drawFifcCrestVector(doc: jsPDF, x: number, y: number, size: number): void {
+  const s = size;
+  // White rounded shield box
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(x, y, s, s, s * 0.1, s * 0.1, 'F');
+  // Gold shield border
+  doc.setDrawColor(...ACCENT_GOLD);
+  doc.setLineWidth(Math.max(0.4, s * 0.04));
+  doc.roundedRect(x + s * 0.18, y + s * 0.1, s * 0.64, s * 0.66, s * 0.1, s * 0.1, 'S');
+  // Green cross
+  doc.setFillColor(...CREST_GREEN);
+  doc.rect(x + s * 0.47, y + s * 0.12, s * 0.06, s * 0.62, 'F');
+  doc.rect(x + s * 0.2, y + s * 0.4, s * 0.6, s * 0.055, 'F');
+  // F I / F C letters
+  doc.setTextColor(...CREST_GREEN);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(Math.max(4, s * 0.62));
+  doc.text('F', x + s * 0.34, y + s * 0.34, { align: 'center' });
+  doc.text('I', x + s * 0.65, y + s * 0.34, { align: 'center' });
+  doc.text('F', x + s * 0.34, y + s * 0.64, { align: 'center' });
+  doc.text('C', x + s * 0.65, y + s * 0.64, { align: 'center' });
+  // Green KAIZEN ribbon
+  doc.setFillColor(...CREST_GREEN);
+  doc.roundedRect(x + s * 0.12, y + s * 0.78, s * 0.76, s * 0.16, s * 0.04, s * 0.04, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(Math.max(2.6, s * 0.31));
+  doc.text('KAIZEN', x + s * 0.5, y + s * 0.895, { align: 'center' });
+}
 
 async function loadImageAsDataUrl(url: string): Promise<string | null> {
   try {
@@ -50,27 +80,30 @@ async function drawLetterhead(doc: jsPDF, school: SchoolSettings, documentTitle:
   doc.rect(0, 34, pageWidth, 2, 'F');
 
   // Logo container
-  const logoData = await loadImageAsDataUrl(school.logoUrl);
+  const useVector = !school.logoUrl || school.logoUrl === 'fifc-crest' || school.logoUrl.includes('school_crest_logo');
+  const logoData = useVector ? null : await loadImageAsDataUrl(school.logoUrl);
   if (logoData) {
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(14, 5, 24, 24, 2, 2, 'F');
     doc.addImage(logoData, 'JPEG', 15.5, 6.5, 21, 21);
+  } else {
+    drawFifcCrestVector(doc, 14, 5, 24);
   }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
-  doc.text(school.schoolName, logoData ? 44 : 14, 15);
+  doc.text(school.schoolName, 44, 15);
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(9.5);
   doc.setTextColor(245, 232, 194);
-  doc.text(`"${school.motto}"`, logoData ? 44 : 14, 21.5);
+  doc.text(`"${school.motto}"`, 44, 21.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(225, 238, 231);
-  doc.text(`${school.address || school.city}  |  Tel: ${school.phone}  |  ${school.email}`, logoData ? 44 : 14, 28);
+  doc.text(`${school.address || school.city}  |  Tel: ${school.phone}  |  ${school.email}`, 44, 28);
 
   // Document title bar
   doc.setTextColor(...CREST_GREEN);
@@ -450,21 +483,24 @@ export async function downloadStudentIdCardPdf(
   doc.setFillColor(...ACCENT_GOLD);
   doc.rect(0, 14, w, 1.4, 'F');
 
-  const logoData = await loadImageAsDataUrl(school.logoUrl);
+  const useVector = !school.logoUrl || school.logoUrl === 'fifc-crest' || school.logoUrl.includes('school_crest_logo');
+  const logoData = useVector ? null : await loadImageAsDataUrl(school.logoUrl);
   if (logoData) {
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(3.5, 2.2, 9.5, 9.5, 1.2, 1.2, 'F');
     doc.addImage(logoData, 'JPEG', 4, 2.7, 8.5, 8.5);
+  } else {
+    drawFifcCrestVector(doc, 3.5, 2.2, 9.5);
   }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text(school.schoolName.toUpperCase(), logoData ? 15 : 4, 6.8);
+  doc.setFontSize(7.6);
+  doc.text(school.schoolName.toUpperCase(), 15, 6.8);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(5.4);
   doc.setTextColor(235, 216, 162);
-  doc.text(`OFFICIAL STUDENT ID CARD · ${school.academicYear}`, logoData ? 15 : 4, 10.6);
+  doc.text(`OFFICIAL STUDENT ID CARD · ${school.academicYear}`, 15, 10.6);
 
   // Photo box
   doc.setDrawColor(...ACCENT_GOLD);
@@ -573,9 +609,12 @@ export async function downloadCertificatePdf(
   doc.setLineWidth(1.2);
   doc.rect(15, 15, w - 30, h - 30);
 
-  const logoData = await loadImageAsDataUrl(school.logoUrl);
+  const useVector = !school.logoUrl || school.logoUrl === 'fifc-crest' || school.logoUrl.includes('school_crest_logo');
+  const logoData = useVector ? null : await loadImageAsDataUrl(school.logoUrl);
   if (logoData) {
     doc.addImage(logoData, 'JPEG', w / 2 - 14, 24, 28, 28);
+  } else {
+    drawFifcCrestVector(doc, w / 2 - 14, 24, 28);
   }
 
   doc.setFont('helvetica', 'bold');

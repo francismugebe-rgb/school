@@ -1,6 +1,6 @@
 {
-  "name": "Emerald Crest College Portal",
-  "description": "Complete School Management System and public website for Emerald Crest College in Harare, Zimbabwe. Features Admin, Bursar, Teacher, and Parent portals with Firebase Auth, Firestore, USD fees tracking, PDF receipts, report cards, attendance, results, announcements, timetables, and Excel export.",
+  "name": "Forward In Faith Christian College Portal",
+  "description": "Complete School Management System and public website for Forward In Faith Christian College (Kaizen) in Harare, Zimbabwe. Features Admin, Headmaster, Bursar, Teacher, Parent, and Student portals with Firebase Auth, Firestore, USD fees tracking, PDF receipts, report cards, attendance, results, announcements, timetables, and Excel export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

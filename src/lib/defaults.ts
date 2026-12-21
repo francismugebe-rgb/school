@@ -1,31 +1,30 @@
 import { SchoolSettings, UserRole } from '../types';
-import { SCHOOL_ASSETS } from './assets';
 
 export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
-  schoolName: 'Emerald Crest College',
-  motto: 'Knowledge, Integrity & Service',
+  schoolName: 'Forward In Faith Christian College',
+  motto: 'Kaizen — Forward in Faith',
   city: 'Harare, Zimbabwe',
-  address: '14 Borrowdale Road, Mount Pleasant, Harare',
-  phone: '+263 242 701 482',
-  email: 'info@emeraldcrest.ac.zw',
-  ecocashNumber: '0772 418 905',
-  ecocashMerchant: 'Emerald Crest College',
+  address: 'Harare, Zimbabwe',
+  phone: '+263 77 268 4963',
+  email: 'info@fifc.ac.zw',
+  ecocashNumber: '077 268 4963',
+  ecocashMerchant: 'Forward In Faith Christian College',
   innbucksNumber: '',
   onemoneyNumber: '',
-  bankDetails: 'CBZ Bank · Account 02421988410018 · Borrowdale Branch',
+  bankDetails: 'Contact Bursar Office (+263 77 268 4963) for banking details',
   currentTerm: 'Term 1',
   academicYear: '2026',
   headmasterName: 'Headmaster',
   gradingScale: 'olevel',
   rankingsEnabled: true,
-  welcomeTitle: 'Raising tomorrow’s leaders with discipline and care',
+  welcomeTitle: 'Forward In Faith Christian College — Excellence through Kaizen',
   welcomeMessage:
-    'Welcome to Emerald Crest College in Harare. We nurture academic excellence from Form 1 to Form 6 alongside strong character, modern science laboratories, and vibrant sport in a safe green campus.',
+    'Welcome to Forward In Faith Christian College. Grounded in Christian faith and the spirit of Kaizen (continuous improvement), we nurture academic excellence from Form 1 to Form 6 alongside strong character, discipline, and servant leadership.',
   aboutText:
-    'Located in Harare, Emerald Crest College prepares learners for ZIMSEC and Cambridge examinations through focused classes, qualified teachers, and close partnership with every family. Our values of Knowledge, Integrity, and Service guide daily life in classrooms, laboratories, and on the sports field.',
+    'Forward In Faith Christian College prepares learners for ZIMSEC and Cambridge examinations through dedicated teaching, small focused classes, Christian values, and close partnership with every family. Inspired by our motto "Kaizen — Forward in Faith", we pursue continuous growth in academics, faith, and character.',
   admissionsText:
-    'Applications for Form 1 to Form 6 are open throughout the year. Bring a certified birth certificate, latest school report, and two passport photos to our Admissions Office, or send an online enrolment request below.',
-  logoUrl: SCHOOL_ASSETS.logo,
+    'Applications for Form 1 to Form 6 are open throughout the year. Office hours are Monday – Friday, 8:00 AM – 4:00 PM. Submit your online enrolment below for Class Teacher, Headmaster, and Bursar review, or call +263 77 268 4963.',
+  logoUrl: 'fifc-crest',
 };
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'francismugebe@gmail.com';

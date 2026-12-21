@@ -147,9 +147,9 @@ export function PublicWebsite({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7FAF8] text-[#17241F]">
+    <div className="min-h-screen flex flex-col fifc-lattice text-[#112419]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#DDE8E2]">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b-2 border-[#C69B33]/40 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4">
           <SchoolLogo
             logoUrl={school.logoUrl}
@@ -188,14 +188,14 @@ export function PublicWebsite({
                 <button
                   type="button"
                   onClick={() => onOpenAuth('login')}
-                  className="px-4 py-2.5 text-sm font-semibold text-[#0B3D2E] hover:bg-[#EBF3EE] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-4 py-2.5 text-sm font-semibold text-[#007A33] hover:bg-[#EAF6EE] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Login
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenAuth('signup')}
-                  className="px-5 py-2.5 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-5 py-2.5 bg-[#008A3D] hover:bg-[#006B2E] text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Sign Up
                 </button>
@@ -267,33 +267,33 @@ export function PublicWebsite({
         {activePage === 'home' && (
           <>
             {/* Hero Section */}
-            <section className="relative bg-[#0B3D2E] text-white overflow-hidden">
+            <section className="relative bg-[#074422] text-white overflow-hidden">
               <div className="absolute inset-0">
                 <img
                   src={SCHOOL_ASSETS.heroCampus}
                   alt={`${school.schoolName} campus in Harare`}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-center opacity-45"
+                  className="w-full h-full object-cover object-center opacity-40"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#06281E]/95 via-[#0B3D2E]/85 to-[#0B3D2E]/50" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#053318]/95 via-[#006B2E]/88 to-[#008A3D]/55" />
               </div>
 
-              <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 lg:py-28">
+              <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-20 sm:pt-20 sm:pb-28 lg:pt-24 lg:pb-32">
                 <div className="max-w-2xl">
-                  <p className="text-sm sm:text-base font-medium text-[#EBD8A2] mb-4">
+                  <p className="text-sm sm:text-base font-semibold text-[#EBD8A2] mb-4">
                     {school.city} · Motto: “{school.motto}”
                   </p>
-                  <h1 className="font-serif text-3xl sm:text-5xl lg:text-[54px] font-semibold leading-[1.12] tracking-tight text-white mb-6">
+                  <h1 className="font-serif text-3xl sm:text-5xl lg:text-[52px] font-semibold leading-[1.12] tracking-tight text-white mb-6">
                     {school.welcomeTitle}
                   </h1>
-                  <p className="text-base sm:text-lg text-[#E2ECE7] leading-relaxed mb-8">
+                  <p className="text-base sm:text-lg text-[#E8F5EC] leading-relaxed mb-8">
                     {school.welcomeMessage}
                   </p>
                   <div className="flex flex-col sm:flex-row gap-4">
                     <button
                       type="button"
                       onClick={() => handlePageChange('admissions')}
-                      className="inline-flex items-center justify-center gap-2 px-7 py-4 bg-[#C9972C] hover:bg-[#B8860B] text-[#06281E] font-bold text-base rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 px-7 py-4 bg-[#C69B33] hover:bg-[#B58923] text-[#053318] font-bold text-base rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                     >
                       Enrol Your Child
                       <ArrowRight className="w-5 h-5" />
@@ -301,33 +301,64 @@ export function PublicWebsite({
                     <button
                       type="button"
                       onClick={() => onOpenAuth('login')}
-                      className="inline-flex items-center justify-center gap-2 px-7 py-4 bg-white/10 hover:bg-white/20 border border-white/30 text-white font-semibold text-base rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 px-7 py-4 bg-white/10 hover:bg-white/20 border border-white/35 text-white font-semibold text-base rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                     >
                       Open School Portal
                     </button>
                   </div>
                 </div>
               </div>
+
+              {/* Curved gold-trimmed wave echoing the official college banner */}
+              <div className="absolute bottom-0 left-0 right-0 leading-none pointer-events-none" aria-hidden="true">
+                <svg
+                  viewBox="0 0 1440 72"
+                  className="w-full h-10 sm:h-14 lg:h-[68px] block"
+                  preserveAspectRatio="none"
+                >
+                  <path
+                    d="M0,40 C240,8 480,68 720,38 C960,8 1200,62 1440,26 L1440,72 L0,72 Z"
+                    fill="#C69B33"
+                  />
+                  <path
+                    d="M0,47 C240,15 480,75 720,45 C960,15 1200,69 1440,33 L1440,72 L0,72 Z"
+                    fill="#FFFFFF"
+                  />
+                </svg>
+              </div>
             </section>
 
             {/* Quick Stats Strip */}
-            <section className="bg-white border-b border-[#DDE8E2]">
+            <section className="bg-white border-b border-[#D4E6DA]">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
                 <div>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums">Form 1–6</p>
-                  <p className="text-sm text-[#4F635B] mt-1">Secondary &amp; Advanced Level</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-[#007A33] tabular-nums">Form 1–6</p>
+                  <p className="text-sm text-[#455F50] mt-1">Secondary &amp; Advanced Level</p>
                 </div>
                 <div>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">ZIMSEC</p>
-                  <p className="text-sm text-[#4F635B] mt-1">&amp; Cambridge Curriculum</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-[#007A33]">ZIMSEC</p>
+                  <p className="text-sm text-[#455F50] mt-1">&amp; Cambridge Curriculum</p>
                 </div>
                 <div>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums">USD Fees</p>
-                  <p className="text-sm text-[#4F635B] mt-1">Cash, EcoCash, Bank &amp; Paynow</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-[#007A33] tabular-nums">USD Fees</p>
+                  <p className="text-sm text-[#455F50] mt-1">Cash, EcoCash, Bank &amp; Paynow</p>
                 </div>
                 <div>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums">Harare</p>
-                  <p className="text-sm text-[#4F635B] mt-1">Mount Pleasant Campus</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-[#007A33] tabular-nums">Mon–Fri</p>
+                  <p className="text-sm text-[#455F50] mt-1">8:00 AM – 4:00 PM · {school.phone}</p>
+                </div>
+              </div>
+            </section>
+
+            {/* Official College Banner & Office Hours */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16">
+              <div className="bg-white border border-[#D4E6DA] rounded-2xl overflow-hidden shadow-xs">
+                <div className="bg-[#F9FCFA] p-2 sm:p-4">
+                  <img
+                    src={SCHOOL_ASSETS.banner}
+                    alt="Forward In Faith Christian College Official Banner and Office Hours"
+                    className="w-full h-auto rounded-xl object-contain block mx-auto"
+                  />
                 </div>
               </div>
             </section>
@@ -781,9 +812,18 @@ export function PublicWebsite({
               <h1 className="font-serif text-3xl sm:text-5xl font-semibold text-[#0B3D2E] mb-3">
                 Get in touch with {school.schoolName}
               </h1>
-              <p className="text-base text-[#4F635B]">
-                Our school office is open Monday to Friday, 07:30 AM – 16:00 PM.
+              <p className="text-base text-[#455F50]">
+                Our school office is open Monday – Friday, 8:00 AM – 4:00 PM. Call us on{' '}
+                <span className="font-semibold text-[#007A33] tabular-nums">{school.phone}</span>.
               </p>
+            </div>
+
+            <div className="mb-10 bg-white border border-[#D4E6DA] rounded-2xl overflow-hidden shadow-xs p-2 sm:p-3">
+              <img
+                src={SCHOOL_ASSETS.banner}
+                alt="Forward In Faith Christian College Office Hours and Holiday Schedule"
+                className="w-full h-auto rounded-xl object-contain block mx-auto"
+              />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -898,8 +938,24 @@ export function PublicWebsite({
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="bg-[#0B3D2E] text-white border-t-2 border-[#C9972C]">
+      {/* Footer with Curved Gold-Edged Wave */}
+      <div className="w-full leading-none overflow-hidden mt-8" aria-hidden="true">
+        <svg
+          viewBox="0 0 1440 68"
+          className="w-full h-10 sm:h-14 block"
+          preserveAspectRatio="none"
+        >
+          <path
+            d="M0,34 C240,4 480,62 720,32 C960,2 1200,58 1440,22 L1440,68 L0,68 Z"
+            fill="#C69B33"
+          />
+          <path
+            d="M0,41 C240,11 480,69 720,39 C960,9 1200,65 1440,29 L1440,68 L0,68 Z"
+            fill="#007A33"
+          />
+        </svg>
+      </div>
+      <footer className="bg-[#007A33] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
           <div className="space-y-3">
             <SchoolLogo
