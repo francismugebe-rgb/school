@@ -15,7 +15,27 @@ export type AttendanceStatus = 'Present' | 'Absent' | 'Late';
 export type AudienceType = 'all' | 'class' | 'balance';
 export type GradingScaleType = 'olevel' | 'alevel';
 export type StudentStatus = 'active' | 'promoted' | 'transferred' | 'withdrawn' | 'graduated';
-export type EnquiryStatus = 'new' | 'reviewing' | 'waiting_list' | 'approved' | 'rejected' | 'enrolled' | 'reviewed';
+export type EnquiryStatus =
+  | 'new'
+  | 'reviewing'
+  | 'teacher_accepted'
+  | 'headmaster_accepted'
+  | 'bursar_accepted'
+  | 'waiting_list'
+  | 'approved'
+  | 'rejected'
+  | 'enrolled'
+  | 'reviewed';
+
+export type ApprovalStage = 'teacher' | 'headmaster' | 'bursar' | 'completed' | 'rejected';
+
+export interface ApprovalDecision {
+  status: 'pending' | 'accepted' | 'rejected';
+  byUid: string;
+  byName: string;
+  at: string;
+  note?: string;
+}
 
 export interface FeeBreakdown {
   tuition: number;
@@ -54,8 +74,11 @@ export interface SchoolSettings {
 export interface UserProfile {
   uid: string;
   fullName: string;
+  firstName?: string;
+  surname?: string;
   email: string;
   phone: string;
+  address?: string;
   role: UserRole;
   admissionNumber?: string;
   childAdmissionNumbers: string[];
@@ -114,6 +137,8 @@ export interface Student {
   medicalNotes?: string;
   emergencyContact?: string;
   disciplineNotes?: string;
+  address?: string;
+  subjects?: string[];
   photoUrl?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -240,12 +265,33 @@ export interface Enquiry {
   referenceNumber?: string;
   type: 'admission' | 'contact';
   fullName: string;
+  parentFirstName?: string;
+  parentSurname?: string;
   phone: string;
   email: string;
+  address?: string;
+  parentUid?: string;
   classApplied?: string;
+  classId?: string;
+  className?: string;
+  formLevel?: string;
   studentName?: string;
+  studentGender?: 'Male' | 'Female';
+  studentDob?: string;
+  selectedSubjects?: string[];
   message: string;
   status: EnquiryStatus;
+  approvalStage?: ApprovalStage;
+  teacherApproval?: ApprovalDecision;
+  headmasterApproval?: ApprovalDecision;
+  bursarApproval?: ApprovalDecision;
+  enrolledStudentId?: string;
+  enrolledAdmissionNumber?: string;
+  initialFeeAmount?: number;
+  initialFeePaid?: number;
+  feeBalance?: number;
+  attendanceGenerated?: boolean;
+  reportInitialized?: boolean;
   examScore?: number;
   adminNotes?: string;
   createdAt?: unknown;

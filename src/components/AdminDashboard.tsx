@@ -116,6 +116,7 @@ import { AnnouncementsPage } from './AnnouncementsPage';
 import { AuditLogPanel } from './AuditLogPanel';
 import { BursarDashboard } from './BursarDashboard';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { EnrollmentPipelinePanel } from './EnrollmentPipelinePanel';
 import { EventsPanel } from './EventsPanel';
 import { InventoryPanel } from './InventoryPanel';
 import { LibraryPanel } from './LibraryPanel';
@@ -978,117 +979,17 @@ export function AdminDashboard({
           )}
 
           {activeTab === 'enquiries' && (
-            <div className="space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] dark:text-white">
-                    Admissions Pipeline &amp; Enquiries
-                  </h1>
-                  <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] mt-1">
-                    {newEnquiriesCount} new · {enquiries.length} total submissions from the public website.
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 p-1 bg-[#EBF3EE] dark:bg-[#132920] rounded-lg w-fit overflow-x-auto max-w-full">
-                  {(['all', 'new', 'reviewing', 'waiting_list', 'approved', 'rejected', 'enrolled'] as const).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setEnquiryFilter(status)}
-                      className={`px-3 py-2 text-xs font-semibold rounded-md capitalize cursor-pointer whitespace-nowrap ${
-                        enquiryFilter === status
-                          ? 'bg-white dark:bg-[#1D3B2F] text-[#0B3D2E] dark:text-white shadow-sm'
-                          : 'text-[#4F635B] dark:text-[#9EB8AA]'
-                      }`}
-                    >
-                      {status.replace('_', ' ')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl divide-y divide-[#E6EFEA] dark:divide-[#203D31]">
-                {filteredEnquiries.map((enq) => (
-                  <div
-                    key={enq.id}
-                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-bold text-[#0B3D2E] dark:text-white text-base">{enq.fullName}</p>
-                        {enq.referenceNumber && (
-                          <span className="font-mono text-xs px-2 py-0.5 rounded bg-[#E5F1EA] text-[#0F5132] font-semibold">
-                            {enq.referenceNumber}
-                          </span>
-                        )}
-                        <span className="text-xs font-semibold text-[#7C5607] dark:text-[#EBD8A2]">
-                          {enq.type === 'admission' ? `Enrolment (${enq.classApplied || 'General'})` : 'Contact Message'}
-                        </span>
-                        <span className="text-xs font-bold uppercase text-[#0F5132] dark:text-[#86EFAC]">
-                          · {enq.status.replace('_', ' ')}
-                        </span>
-                      </div>
-                      {enq.studentName && (
-                        <p className="text-sm font-medium text-[#17241F] dark:text-[#DCE9E2]">
-                          Applicant: {enq.studentName}
-                          {typeof enq.examScore === 'number' ? ` · Entrance Score: ${enq.examScore}%` : ''}
-                        </p>
-                      )}
-                      <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] tabular-nums">
-                        {enq.phone} · {enq.email}
-                      </p>
-                      <p className="text-sm text-[#3B4E46] dark:text-[#C4D8CD] leading-relaxed pt-1">{enq.message}</p>
-                      {enq.adminNotes && (
-                        <p className="text-xs text-[#7C5607] dark:text-[#EBD8A2] pt-0.5">
-                          Notes: {enq.adminNotes}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingEnquiry(enq);
-                          setEnqDraft({
-                            status: enq.status,
-                            examScore: typeof enq.examScore === 'number' ? String(enq.examScore) : '',
-                            adminNotes: enq.adminNotes || '',
-                          });
-                        }}
-                        className="px-3.5 py-2 border border-[#C8D8D0] dark:border-[#2B4B3E] text-xs font-semibold rounded-lg cursor-pointer"
-                      >
-                        Update Status
-                      </button>
-                      {enq.type === 'admission' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => downloadAdmissionLetterPdf(school, enq)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#C9972C] text-[#7C5607] dark:text-[#EBD8A2] text-xs font-semibold rounded-lg cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            Letter PDF
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openEnrollFromEnquiry(enq)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            Enroll Student
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {filteredEnquiries.length === 0 && (
-                  <div className="p-12 text-center text-sm text-[#4F635B] dark:text-[#9EB8AA]">
-                    No enquiries match this filter yet.
-                  </div>
-                )}
-              </div>
-            </div>
+            <EnrollmentPipelinePanel
+              school={school}
+              user={user}
+              classes={classes}
+              enquiries={enquiries}
+              existingStudentsCount={students.length}
+              existingPaymentsCount={payments.length}
+              onRefresh={loadAll}
+              onToast={showToast}
+              onJumpToAcademic={() => setActiveTab('academics')}
+            />
           )}
 
           {activeTab === 'overview' && (

@@ -13,6 +13,7 @@ import {
   Package,
   Printer,
   Receipt,
+  UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import {
   fetchAllStudents,
   fetchAnnouncements,
   fetchClasses,
+  fetchEnquiries,
   fetchInventoryItems,
   fetchMessagesForStaff,
   fetchTimetables,
@@ -35,6 +37,7 @@ import { downloadFeeReceiptPdf, downloadFeeStatementPdf } from '../lib/pdf';
 import {
   Announcement,
   DirectMessage,
+  Enquiry,
   InventoryItem,
   Payment,
   PaymentMethod,
@@ -47,6 +50,7 @@ import {
 } from '../types';
 import { AnnouncementsPage } from './AnnouncementsPage';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { EnrollmentPipelinePanel, getEnquiryStage } from './EnrollmentPipelinePanel';
 import { InventoryPanel } from './InventoryPanel';
 import { MessagingPanel } from './MessagingPanel';
 import { TimetablePage } from './TimetablePage';
@@ -83,6 +87,7 @@ export function BursarDashboard({
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [timetables, setTimetables] = useState<Timetable[]>([]);
 
@@ -129,12 +134,14 @@ export function BursarDashboard({
       setTimetables(tt);
 
       if (!embedded) {
-        const [inv, msg] = await Promise.all([
+        const [inv, msg, enq] = await Promise.all([
           fetchInventoryItems().catch(() => [] as InventoryItem[]),
           fetchMessagesForStaff().catch(() => [] as DirectMessage[]),
+          fetchEnquiries().catch(() => [] as Enquiry[]),
         ]);
         setInventoryItems(inv);
         setMessages(msg);
+        setEnquiries(enq);
       }
     } finally {
       setLoading(false);
@@ -154,6 +161,10 @@ export function BursarDashboard({
   const pendingRequests = useMemo(
     () => paymentRequests.filter((r) => r.status === 'pending'),
     [paymentRequests],
+  );
+  const pendingBursarEnrolments = useMemo(
+    () => enquiries.filter((e) => e.type === 'admission' && getEnquiryStage(e) === 'bursar'),
+    [enquiries],
   );
 
   // Real financial period breakdown derived from immutable payments ledger
@@ -312,6 +323,13 @@ export function BursarDashboard({
       shortLabel: 'Verify',
       badge: pendingRequests.length,
       icon: <Clock className="w-5 h-5" />,
+    },
+    {
+      id: 'enrolments',
+      label: 'Enrolments & Fees',
+      shortLabel: 'Enrol',
+      badge: pendingBursarEnrolments.length,
+      icon: <UserCheck className="w-5 h-5" />,
     },
     { id: 'receipts', label: 'Receipts History', shortLabel: 'Receipts', icon: <Receipt className="w-5 h-5" /> },
     { id: 'inventory', label: 'Inventory', icon: <Package className="w-5 h-5" /> },
@@ -813,6 +831,19 @@ export function BursarDashboard({
                 </table>
               </div>
             </div>
+          )}
+
+          {activeTab === 'enrolments' && !embedded && (
+            <EnrollmentPipelinePanel
+              school={school}
+              user={user}
+              classes={classes}
+              enquiries={enquiries}
+              existingStudentsCount={students.length}
+              existingPaymentsCount={payments.length}
+              onRefresh={loadAll}
+              onToast={showToast}
+            />
           )}
 
           {activeTab === 'inventory' && !embedded && (

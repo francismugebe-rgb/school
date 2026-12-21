@@ -176,6 +176,9 @@ export async function createUserProfile(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (profile.firstName) payload.firstName = profile.firstName.trim().slice(0, 64);
+    if (profile.surname) payload.surname = profile.surname.trim().slice(0, 64);
+    if (profile.address) payload.address = profile.address.trim().slice(0, 240);
     if (profile.admissionNumber) {
       payload.admissionNumber = profile.admissionNumber.trim().toUpperCase().slice(0, 40);
     }
@@ -411,6 +414,8 @@ export async function saveStudent(
     medicalNotes?: string;
     emergencyContact?: string;
     disciplineNotes?: string;
+    address?: string;
+    subjects?: string[];
     photoUrl?: string;
   },
   isNew: boolean,
@@ -442,6 +447,8 @@ export async function saveStudent(
       medicalNotes: (data.medicalNotes || '').trim().slice(0, 400),
       emergencyContact: (data.emergencyContact || '').trim().slice(0, 120),
       disciplineNotes: (data.disciplineNotes || '').trim().slice(0, 600),
+      address: (data.address || '').trim().slice(0, 240),
+      subjects: (data.subjects || []).map((s) => s.trim()).filter(Boolean).slice(0, 20),
       photoUrl: (data.photoUrl || '').trim().slice(0, 300),
       updatedAt: serverTimestamp(),
     };
@@ -466,6 +473,18 @@ export async function deleteStudent(studentId: string): Promise<void> {
     await deleteDoc(doc(db, 'students', studentId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `students/${studentId}`);
+  }
+}
+
+export async function updateStudentSubjects(studentId: string, subjects: string[]): Promise<void> {
+  try {
+    const clean = Array.from(new Set(subjects.map((s) => s.trim()).filter(Boolean))).slice(0, 20);
+    await updateDoc(doc(db, 'students', studentId), {
+      subjects: clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `students/${studentId}`);
   }
 }
 
@@ -1145,14 +1164,24 @@ export async function saveTimetable(tt: Omit<Timetable, 'updatedAt'>): Promise<v
   }
 }
 
-// ─── Public Enquiries & Admissions ──────────────────────────────────────────
+// ─── Public Enquiries & Multi-Stage Admissions ─────────────────────────────
 export async function submitEnquiry(params: {
   type: 'admission' | 'contact';
   fullName: string;
+  parentFirstName?: string;
+  parentSurname?: string;
   phone: string;
   email: string;
+  address?: string;
+  parentUid?: string;
   classApplied?: string;
+  classId?: string;
+  className?: string;
+  formLevel?: string;
   studentName?: string;
+  studentGender?: 'Male' | 'Female';
+  studentDob?: string;
+  selectedSubjects?: string[];
   message: string;
 }): Promise<string> {
   try {
@@ -1161,7 +1190,7 @@ export async function submitEnquiry(params: {
       .toString(36)
       .slice(2, 7)
       .toUpperCase()}`;
-    await setDoc(doc(db, 'enquiries', id), {
+    const payload: Record<string, unknown> = {
       id,
       referenceNumber,
       type: params.type,
@@ -1173,7 +1202,26 @@ export async function submitEnquiry(params: {
       message: params.message.trim().slice(0, 1500),
       status: 'new',
       createdAt: serverTimestamp(),
-    });
+    };
+    if (params.parentFirstName) payload.parentFirstName = params.parentFirstName.trim().slice(0, 64);
+    if (params.parentSurname) payload.parentSurname = params.parentSurname.trim().slice(0, 64);
+    if (params.address) payload.address = params.address.trim().slice(0, 240);
+    if (params.parentUid) payload.parentUid = params.parentUid.slice(0, 128);
+    if (params.classId) payload.classId = params.classId.slice(0, 64);
+    if (params.className) payload.className = params.className.trim().slice(0, 64);
+    if (params.formLevel) payload.formLevel = params.formLevel.trim().slice(0, 32);
+    if (params.studentGender) payload.studentGender = params.studentGender;
+    if (params.studentDob) payload.studentDob = params.studentDob.trim().slice(0, 20);
+    if (params.selectedSubjects && params.selectedSubjects.length > 0) {
+      payload.selectedSubjects = params.selectedSubjects
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 20);
+    }
+    if (params.type === 'admission') {
+      payload.approvalStage = 'teacher';
+    }
+    await setDoc(doc(db, 'enquiries', id), payload);
     return referenceNumber;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'enquiries');
@@ -1182,7 +1230,24 @@ export async function submitEnquiry(params: {
 
 export async function fetchEnquiries(): Promise<Enquiry[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'enquiries'), limit(150)));
+    const snap = await getDocs(query(collection(db, 'enquiries'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as Enquiry)
+      .sort((a, b) => {
+        const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+        const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+        return bt - at;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'enquiries');
+  }
+}
+
+export async function fetchEnquiriesByParent(parentUid: string): Promise<Enquiry[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'enquiries'), where('parentUid', '==', parentUid), limit(50)),
+    );
     return snap.docs
       .map((d) => d.data() as Enquiry)
       .sort((a, b) => {
@@ -1216,6 +1281,363 @@ export async function updateEnquiryStatus(
     await updateDoc(doc(db, 'enquiries', id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `enquiries/${id}`);
+  }
+}
+
+export async function approveEnrollmentByTeacher(params: {
+  enquiry: Enquiry;
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+  note?: string;
+}): Promise<void> {
+  const { enquiry, actor, note } = params;
+  try {
+    await updateDoc(doc(db, 'enquiries', enquiry.id), {
+      status: 'teacher_accepted',
+      approvalStage: 'headmaster',
+      teacherApproval: {
+        status: 'accepted',
+        byUid: actor.uid,
+        byName: actor.fullName.slice(0, 120),
+        at: new Date().toISOString(),
+        note: (note || '').trim().slice(0, 240),
+      },
+    });
+    await logAuditEvent({
+      actor,
+      action: 'TEACHER_ACCEPT_ENROLMENT',
+      target: enquiry.referenceNumber || enquiry.id,
+      details: `Class teacher accepted ${enquiry.studentName || enquiry.fullName} for ${enquiry.className || enquiry.classApplied || 'class'}. Forwarded to Headmaster.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `enquiries/${enquiry.id}`);
+  }
+}
+
+export async function approveEnrollmentByHeadmaster(params: {
+  enquiry: Enquiry;
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+  targetClass: SchoolClass;
+  subjects: string[];
+  note?: string;
+}): Promise<void> {
+  const { enquiry, actor, targetClass, subjects, note } = params;
+  try {
+    const cleanSubjects = Array.from(new Set(subjects.map((s) => s.trim()).filter(Boolean))).slice(0, 20);
+    await updateDoc(doc(db, 'enquiries', enquiry.id), {
+      status: 'headmaster_accepted',
+      approvalStage: 'bursar',
+      classId: targetClass.id,
+      className: targetClass.name,
+      classApplied: targetClass.name,
+      formLevel: `Form ${targetClass.level}`,
+      selectedSubjects: cleanSubjects,
+      headmasterApproval: {
+        status: 'accepted',
+        byUid: actor.uid,
+        byName: actor.fullName.slice(0, 120),
+        at: new Date().toISOString(),
+        note: (note || '').trim().slice(0, 240),
+      },
+    });
+    await logAuditEvent({
+      actor,
+      action: 'HEADMASTER_ACCEPT_ENROLMENT',
+      target: enquiry.referenceNumber || enquiry.id,
+      details: `Headmaster accepted ${enquiry.studentName || enquiry.fullName} into ${targetClass.name} with ${cleanSubjects.length} subjects. Forwarded to Bursar.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `enquiries/${enquiry.id}`);
+  }
+}
+
+export async function rejectEnrollmentStage(params: {
+  enquiry: Enquiry;
+  stage: 'teacher' | 'headmaster' | 'bursar';
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+  reason: string;
+}): Promise<void> {
+  const { enquiry, stage, actor, reason } = params;
+  const fieldMap = {
+    teacher: 'teacherApproval',
+    headmaster: 'headmasterApproval',
+    bursar: 'bursarApproval',
+  } as const;
+  try {
+    await updateDoc(doc(db, 'enquiries', enquiry.id), {
+      status: 'rejected',
+      approvalStage: 'rejected',
+      [fieldMap[stage]]: {
+        status: 'rejected',
+        byUid: actor.uid,
+        byName: actor.fullName.slice(0, 120),
+        at: new Date().toISOString(),
+        note: reason.trim().slice(0, 240),
+      },
+      adminNotes: reason.trim().slice(0, 500),
+    });
+    await logAuditEvent({
+      actor,
+      action: `${stage.toUpperCase()}_REJECT_ENROLMENT`,
+      target: enquiry.referenceNumber || enquiry.id,
+      details: reason.trim() || `Rejected at ${stage} stage.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `enquiries/${enquiry.id}`);
+  }
+}
+
+export async function completeEnrollmentByBursar(params: {
+  enquiry: Enquiry;
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+  school: SchoolSettings;
+  targetClass: SchoolClass;
+  subjects: string[];
+  feeCharged: number;
+  discount: number;
+  initialPaid: number;
+  paymentMethod: PaymentMethod;
+  paymentReference: string;
+  existingStudentsCount: number;
+  existingPaymentsCount: number;
+  note?: string;
+}): Promise<{ student: Student; admissionNumber: string; receiptNumber?: string }> {
+  const {
+    enquiry,
+    actor,
+    school,
+    targetClass,
+    subjects,
+    feeCharged,
+    discount,
+    initialPaid,
+    paymentMethod,
+    paymentReference,
+    existingStudentsCount,
+    existingPaymentsCount,
+    note,
+  } = params;
+
+  const cleanCharged = Math.max(0, Math.round(feeCharged * 100) / 100);
+  const cleanDiscount = Math.max(0, Math.min(cleanCharged, Math.round(discount * 100) / 100));
+  const cleanPaid = Math.max(0, Math.round(initialPaid * 100) / 100);
+  const balance = Math.round((cleanCharged - cleanDiscount - cleanPaid) * 100) / 100;
+  const cleanSubjects = Array.from(
+    new Set((subjects.length > 0 ? subjects : targetClass.subjects).map((s) => s.trim()).filter(Boolean)),
+  ).slice(0, 20);
+
+  const studentId = makeId('stu');
+  const uniqueSuffix = Math.random().toString(36).slice(2, 5).toUpperCase();
+  const admissionNumber = `ADM-${school.academicYear}-${String(existingStudentsCount + 1).padStart(3, '0')}-${uniqueSuffix}`;
+  const today = new Date().toISOString().slice(0, 10);
+  const studentName = (enquiry.studentName || enquiry.fullName).trim().slice(0, 120);
+  const parentName = enquiry.fullName.trim().slice(0, 120);
+
+  try {
+    const batch = writeBatch(db);
+
+    const studentDoc = {
+      id: studentId,
+      admissionNumber: sanitizeId(admissionNumber),
+      fullName: studentName,
+      classId: sanitizeId(targetClass.id),
+      className: targetClass.name.trim().slice(0, 64),
+      gender: enquiry.studentGender || 'Male',
+      dob: (enquiry.studentDob || '2012-01-01').trim().slice(0, 20),
+      parentName,
+      parentPhone: (enquiry.phone || '').trim().slice(0, 40),
+      parentEmail: (enquiry.email || '').trim().slice(0, 160),
+      address: (enquiry.address || '').trim().slice(0, 240),
+      subjects: cleanSubjects,
+      feeCharged: cleanCharged,
+      feePaid: cleanPaid,
+      discount: cleanDiscount,
+      balance,
+      status: 'active' as StudentStatus,
+      boardingType: 'Day' as const,
+      house: '',
+      medicalNotes: '',
+      emergencyContact: (enquiry.phone || '').trim().slice(0, 120),
+      disciplineNotes: '',
+      photoUrl: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    batch.set(doc(db, 'students', studentId), studentDoc);
+
+    let receiptNumber: string | undefined;
+    if (cleanPaid > 0) {
+      const payId = makeId('pay');
+      receiptNumber = `RCT-${school.academicYear}-${String(existingPaymentsCount + 1).padStart(4, '0')}`;
+      batch.set(doc(db, 'payments', payId), {
+        id: payId,
+        receiptNumber,
+        studentId,
+        admissionNumber: studentDoc.admissionNumber,
+        studentName,
+        classId: studentDoc.classId,
+        className: studentDoc.className,
+        amount: cleanPaid,
+        date: today,
+        method: paymentMethod,
+        term: school.currentTerm,
+        academicYear: school.academicYear,
+        balanceAfter: balance,
+        reference: paymentReference.trim().slice(0, 80) || enquiry.referenceNumber || '',
+        recordedByUid: actor.uid,
+        recordedByName: actor.fullName.slice(0, 120),
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    // Generate initial attendance record so the student is live on the register immediately
+    const attId = sanitizeId(`${today}_${studentId}`);
+    batch.set(doc(db, 'attendanceRecords', attId), {
+      id: attId,
+      studentId,
+      admissionNumber: studentDoc.admissionNumber,
+      studentName,
+      classId: studentDoc.classId,
+      className: studentDoc.className,
+      date: today,
+      status: 'Present',
+      term: school.currentTerm,
+      recordedByUid: actor.uid,
+      recordedByName: actor.fullName.slice(0, 120),
+      updatedAt: serverTimestamp(),
+    });
+
+    // Initialize term report card draft summary so reports flow immediately
+    const summaryId = sanitizeId(`${studentId}_${school.currentTerm}_${school.academicYear}`);
+    batch.set(doc(db, 'reportSummaries', summaryId), {
+      id: summaryId,
+      studentId,
+      admissionNumber: studentDoc.admissionNumber,
+      classId: studentDoc.classId,
+      term: school.currentTerm,
+      academicYear: school.academicYear,
+      average: 0,
+      overallGrade: 'N/A',
+      classPosition: 1,
+      classSize: Math.max(1, existingStudentsCount + 1 > 500 ? 500 : 1),
+      teacherComment: 'Newly enrolled — awaiting term subject assessments.',
+      headComment: `Welcome to ${school.schoolName.slice(0, 80)}.`,
+      published: false,
+      approvedBy: '',
+      updatedAt: serverTimestamp(),
+    });
+
+    // Update enquiry record to completed/enrolled
+    batch.update(doc(db, 'enquiries', enquiry.id), {
+      status: 'enrolled',
+      approvalStage: 'completed',
+      classId: targetClass.id,
+      className: targetClass.name,
+      formLevel: `Form ${targetClass.level}`,
+      selectedSubjects: cleanSubjects,
+      bursarApproval: {
+        status: 'accepted',
+        byUid: actor.uid,
+        byName: actor.fullName.slice(0, 120),
+        at: new Date().toISOString(),
+        note: (note || '').trim().slice(0, 240),
+      },
+      enrolledStudentId: studentId,
+      enrolledAdmissionNumber: studentDoc.admissionNumber,
+      initialFeeAmount: cleanCharged,
+      initialFeePaid: cleanPaid,
+      feeBalance: balance,
+      attendanceGenerated: true,
+      reportInitialized: true,
+    });
+
+    await batch.commit();
+    await logAuditEvent({
+      actor,
+      action: 'BURSAR_COMPLETE_ENROLMENT',
+      target: studentDoc.admissionNumber,
+      details: `Enrolled ${studentName} in ${targetClass.name}. Fees: $${cleanCharged.toFixed(2)} (Discount $${cleanDiscount.toFixed(2)}, Paid $${cleanPaid.toFixed(2)}, Balance $${balance.toFixed(2)}). Subjects (${cleanSubjects.length}), attendance & report draft initialized.`,
+    });
+
+    return {
+      student: studentDoc as unknown as Student,
+      admissionNumber: studentDoc.admissionNumber,
+      receiptNumber,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'enquiries');
+  }
+}
+
+export async function initializeClassTermReports(params: {
+  classId: string;
+  classStudents: Student[];
+  existingResults: SubjectResult[];
+  existingSummaries: ReportSummary[];
+  term: TermName;
+  academicYear: string;
+  schoolName: string;
+  gradingScale?: GradingScaleType;
+}): Promise<number> {
+  const {
+    classId,
+    classStudents,
+    existingResults,
+    existingSummaries,
+    term,
+    academicYear,
+    schoolName,
+    gradingScale = 'olevel',
+  } = params;
+  if (classStudents.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    const termResults = existingResults.filter((r) => r.term === term && r.academicYear === academicYear);
+    const existingById = new Map(existingSummaries.map((s) => [s.id, s]));
+
+    const ranked = classStudents
+      .map((stu) => {
+        const mine = termResults.filter((r) => r.studentId === stu.id);
+        const avg = mine.length > 0 ? Math.round(mine.reduce((a, b) => a + b.total, 0) / mine.length) : 0;
+        return { stu, avg, hasMarks: mine.length > 0 };
+      })
+      .sort((a, b) => b.avg - a.avg);
+
+    ranked.forEach((item, idx) => {
+      const summaryId = sanitizeId(`${item.stu.id}_${term}_${academicYear}`);
+      const prev = existingById.get(summaryId);
+      const overallGrade = item.hasMarks ? calculateGrade(item.avg, gradingScale) : 'N/A';
+      batch.set(doc(db, 'reportSummaries', summaryId), {
+        id: summaryId,
+        studentId: item.stu.id,
+        admissionNumber: item.stu.admissionNumber,
+        classId,
+        term,
+        academicYear,
+        average: item.avg,
+        overallGrade,
+        classPosition: idx + 1,
+        classSize: Math.max(1, ranked.length),
+        teacherComment:
+          prev?.teacherComment ||
+          (item.hasMarks
+            ? getDefaultTeacherComment(item.avg)
+            : 'Enrolled — awaiting term subject assessments.'),
+        headComment:
+          prev?.headComment ||
+          (item.hasMarks
+            ? getDefaultHeadComment(item.avg)
+            : `Welcome to ${schoolName.slice(0, 80)}.`),
+        published: prev?.published ?? false,
+        approvedBy: prev?.approvedBy || '',
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await batch.commit();
+    return ranked.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'reportSummaries');
   }
 }
 

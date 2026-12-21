@@ -152,15 +152,18 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'childAdmissionNumbers', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'fullName', 'email', 'phone', 'role',
+          'uid', 'fullName', 'firstName', 'surname', 'email', 'phone', 'address', 'role',
           'admissionNumber', 'childAdmissionNumbers',
           'assignedClassId', 'assignedClassName',
           'subject', 'department', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && isNonEmptyString(data.fullName, 120)
+        && (!('firstName' in data) || isOptionalString(data.firstName, 64))
+        && (!('surname' in data) || isOptionalString(data.surname, 64))
         && isNonEmptyString(data.email, 160)
         && isOptionalString(data.phone, 40)
+        && (!('address' in data) || isOptionalString(data.address, 240))
         && data.role in ['admin', 'headmaster', 'bursar', 'accountant', 'secretary', 'teacher', 'librarian', 'parent', 'student']
         && (!('admissionNumber' in data) || isOptionalString(data.admissionNumber, 40))
         && data.childAdmissionNumbers is list
@@ -223,7 +226,7 @@ service cloud.firestore {
           'gender', 'dob', 'parentName', 'parentPhone', 'parentEmail',
           'feeCharged', 'feePaid', 'balance', 'discount', 'status',
           'boardingType', 'house', 'medicalNotes', 'emergencyContact',
-          'disciplineNotes', 'photoUrl', 'createdAt', 'updatedAt'
+          'disciplineNotes', 'address', 'subjects', 'photoUrl', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.admissionNumber)
@@ -245,6 +248,8 @@ service cloud.firestore {
         && (!('medicalNotes' in data) || isOptionalString(data.medicalNotes, 400))
         && (!('emergencyContact' in data) || isOptionalString(data.emergencyContact, 120))
         && (!('disciplineNotes' in data) || isOptionalString(data.disciplineNotes, 600))
+        && (!('address' in data) || isOptionalString(data.address, 240))
+        && (!('subjects' in data) || (data.subjects is list && data.subjects.size() <= 20))
         && (!('photoUrl' in data) || isOptionalString(data.photoUrl, 300))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -431,20 +436,51 @@ service cloud.firestore {
     function isValidEnquiry(data) {
       return data.keys().hasAll(['id', 'type', 'fullName', 'phone', 'email', 'message', 'status', 'createdAt'])
         && data.keys().hasOnly([
-          'id', 'referenceNumber', 'type', 'fullName', 'phone', 'email',
-          'classApplied', 'studentName', 'message', 'status', 'examScore',
-          'adminNotes', 'createdAt'
+          'id', 'referenceNumber', 'type', 'fullName', 'parentFirstName', 'parentSurname',
+          'phone', 'email', 'address', 'parentUid',
+          'classApplied', 'classId', 'className', 'formLevel',
+          'studentName', 'studentGender', 'studentDob', 'selectedSubjects',
+          'message', 'status', 'approvalStage',
+          'teacherApproval', 'headmasterApproval', 'bursarApproval',
+          'enrolledStudentId', 'enrolledAdmissionNumber',
+          'initialFeeAmount', 'initialFeePaid', 'feeBalance',
+          'attendanceGenerated', 'reportInitialized',
+          'examScore', 'adminNotes', 'createdAt'
         ])
         && isValidId(data.id)
         && (!('referenceNumber' in data) || isOptionalString(data.referenceNumber, 40))
         && data.type in ['admission', 'contact']
         && isNonEmptyString(data.fullName, 120)
+        && (!('parentFirstName' in data) || isOptionalString(data.parentFirstName, 64))
+        && (!('parentSurname' in data) || isOptionalString(data.parentSurname, 64))
         && isNonEmptyString(data.phone, 40)
         && isNonEmptyString(data.email, 160)
+        && (!('address' in data) || isOptionalString(data.address, 240))
+        && (!('parentUid' in data) || isOptionalString(data.parentUid, 128))
         && (!('classApplied' in data) || isOptionalString(data.classApplied, 64))
+        && (!('classId' in data) || isOptionalString(data.classId, 64))
+        && (!('className' in data) || isOptionalString(data.className, 64))
+        && (!('formLevel' in data) || isOptionalString(data.formLevel, 32))
         && (!('studentName' in data) || isOptionalString(data.studentName, 120))
+        && (!('studentGender' in data) || data.studentGender in ['Male', 'Female'])
+        && (!('studentDob' in data) || isOptionalString(data.studentDob, 20))
+        && (!('selectedSubjects' in data) || (data.selectedSubjects is list && data.selectedSubjects.size() <= 20))
         && isNonEmptyString(data.message, 1500)
-        && data.status in ['new', 'reviewing', 'waiting_list', 'approved', 'rejected', 'enrolled', 'reviewed']
+        && data.status in [
+          'new', 'reviewing', 'teacher_accepted', 'headmaster_accepted',
+          'bursar_accepted', 'waiting_list', 'approved', 'rejected', 'enrolled', 'reviewed'
+        ]
+        && (!('approvalStage' in data) || data.approvalStage in ['teacher', 'headmaster', 'bursar', 'completed', 'rejected'])
+        && (!('teacherApproval' in data) || data.teacherApproval is map)
+        && (!('headmasterApproval' in data) || data.headmasterApproval is map)
+        && (!('bursarApproval' in data) || data.bursarApproval is map)
+        && (!('enrolledStudentId' in data) || isOptionalString(data.enrolledStudentId, 64))
+        && (!('enrolledAdmissionNumber' in data) || isOptionalString(data.enrolledAdmissionNumber, 40))
+        && (!('initialFeeAmount' in data) || (data.initialFeeAmount is number && data.initialFeeAmount >= 0 && data.initialFeeAmount <= 100000))
+        && (!('initialFeePaid' in data) || (data.initialFeePaid is number && data.initialFeePaid >= 0 && data.initialFeePaid <= 100000))
+        && (!('feeBalance' in data) || (data.feeBalance is number && data.feeBalance >= -100000 && data.feeBalance <= 100000))
+        && (!('attendanceGenerated' in data) || data.attendanceGenerated is bool)
+        && (!('reportInitialized' in data) || data.reportInitialized is bool)
         && (!('examScore' in data) || (data.examScore is number && data.examScore >= 0 && data.examScore <= 100))
         && (!('adminNotes' in data) || isOptionalString(data.adminNotes, 500))
         && data.createdAt is timestamp;
@@ -603,7 +639,7 @@ service cloud.firestore {
             request.auth.uid == userId
             && incoming().role == existing().role
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'phone', 'childAdmissionNumbers', 'updatedAt'
+              'fullName', 'firstName', 'surname', 'phone', 'address', 'childAdmissionNumbers', 'updatedAt'
             ])
           )
         );
@@ -646,7 +682,7 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && (isStaff() || isParentOfAdmission(resource.data.admissionNumber) || isStudentOfAdmission(resource.data.admissionNumber));
       allow create: if isValidId(studentId)
-        && (isAdmin() || isHeadmaster() || isSecretary())
+        && (isAdmin() || isHeadmaster() || isSecretary() || isBursar())
         && isValidStudent(incoming())
         && incoming().id == studentId
         && incoming().createdAt == request.time
@@ -664,6 +700,10 @@ service cloud.firestore {
           || (
             isBursar()
             && incoming().diff(existing()).affectedKeys().hasOnly(['feeCharged', 'feePaid', 'balance', 'discount', 'updatedAt'])
+          )
+          || (
+            isTeacher()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['subjects', 'updatedAt'])
           )
         );
       allow delete: if isValidId(studentId) && isAdmin();
@@ -714,7 +754,12 @@ service cloud.firestore {
         && (isStaff() || isParentOfAdmission(existing().admissionNumber) || isStudentOfAdmission(existing().admissionNumber));
       allow list: if isSignedIn()
         && (isStaff() || isParentOfAdmission(resource.data.admissionNumber) || isStudentOfAdmission(resource.data.admissionNumber));
-      allow create, update: if isValidId(recordId)
+      allow create: if isValidId(recordId)
+        && (isAcademicStaff() || isBursar())
+        && isValidAttendanceRecord(incoming())
+        && incoming().id == recordId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
         && isAcademicStaff()
         && isValidAttendanceRecord(incoming())
         && incoming().id == recordId
@@ -742,7 +787,12 @@ service cloud.firestore {
         && (isStaff() || isParentOfAdmission(existing().admissionNumber) || isStudentOfAdmission(existing().admissionNumber));
       allow list: if isSignedIn()
         && (isStaff() || isParentOfAdmission(resource.data.admissionNumber) || isStudentOfAdmission(resource.data.admissionNumber));
-      allow create, update: if isValidId(summaryId)
+      allow create: if isValidId(summaryId)
+        && (isAcademicStaff() || isBursar())
+        && isValidReportSummary(incoming())
+        && incoming().id == summaryId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(summaryId)
         && isAcademicStaff()
         && isValidReportSummary(incoming())
         && incoming().id == summaryId
@@ -785,19 +835,54 @@ service cloud.firestore {
     }
 
     match /enquiries/{enquiryId} {
-      allow get: if isValidId(enquiryId) && (isAdmin() || isHeadmaster() || isSecretary());
-      allow list: if isAdmin() || isHeadmaster() || isSecretary();
+      allow get: if isValidId(enquiryId)
+        && (
+          isAdmin() || isHeadmaster() || isSecretary() || isTeacher() || isBursar()
+          || (isSignedIn() && existing().parentUid == request.auth.uid)
+        );
+      allow list: if isAdmin() || isHeadmaster() || isSecretary() || isTeacher() || isBursar()
+        || (isSignedIn() && resource.data.parentUid == request.auth.uid);
       allow create: if isValidId(enquiryId)
         && isValidEnquiry(incoming())
         && incoming().id == enquiryId
         && incoming().status == 'new'
+        && (!('approvalStage' in incoming()) || incoming().approvalStage == 'teacher')
+        && (!('parentUid' in incoming()) || (isSignedIn() && incoming().parentUid == request.auth.uid))
         && incoming().createdAt == request.time;
       allow update: if isValidId(enquiryId)
-        && (isAdmin() || isHeadmaster() || isSecretary())
+        && isSignedIn()
         && isValidEnquiry(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'examScore', 'adminNotes']);
+        && (
+          (
+            (isAdmin() || isHeadmaster() || isSecretary())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvalStage', 'teacherApproval', 'headmasterApproval', 'bursarApproval',
+              'selectedSubjects', 'classId', 'className', 'formLevel',
+              'enrolledStudentId', 'enrolledAdmissionNumber',
+              'initialFeeAmount', 'initialFeePaid', 'feeBalance',
+              'attendanceGenerated', 'reportInitialized',
+              'examScore', 'adminNotes'
+            ])
+          )
+          || (
+            isTeacher()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvalStage', 'teacherApproval', 'adminNotes'
+            ])
+          )
+          || (
+            isBursar()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvalStage', 'bursarApproval', 'selectedSubjects',
+              'classId', 'className', 'formLevel',
+              'enrolledStudentId', 'enrolledAdmissionNumber',
+              'initialFeeAmount', 'initialFeePaid', 'feeBalance',
+              'attendanceGenerated', 'reportInitialized', 'adminNotes'
+            ])
+          )
+        );
       allow delete: if isValidId(enquiryId) && isAdmin();
     }
 

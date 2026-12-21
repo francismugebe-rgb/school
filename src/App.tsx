@@ -131,6 +131,7 @@ export default function App() {
       {view === 'auth' && !userProfile && (
         <AuthScreen
           school={school}
+          classes={publicClasses}
           initialMode={authMode}
           onBackHome={() => setView('public')}
           onAuthComplete={handleAuthComplete}

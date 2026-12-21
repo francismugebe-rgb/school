@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calendar,
   CalendarDays,
+  CheckCircle2,
   CheckSquare,
   CreditCard,
   Download,
@@ -20,6 +21,7 @@ import {
   fetchAssignments,
   fetchAttendanceByAdmissions,
   fetchClasses,
+  fetchEnquiriesByParent,
   fetchEvents,
   fetchExams,
   fetchMessagesForParent,
@@ -29,6 +31,7 @@ import {
   fetchResultsByAdmissions,
   fetchStudentsByAdmissions,
   fetchTimetables,
+  submitEnquiry,
   submitPaymentRequest,
   updateUserChildAdmissions,
 } from '../lib/db';
@@ -44,6 +47,7 @@ import {
   Assignment,
   AttendanceRecord,
   DirectMessage,
+  Enquiry,
   ExamSchedule,
   Payment,
   PaymentMethod,
@@ -60,6 +64,7 @@ import {
 import { AcademicsExtraPanel } from './AcademicsExtraPanel';
 import { AnnouncementsPage } from './AnnouncementsPage';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { getEnquiryStage } from './EnrollmentPipelinePanel';
 import { EventsPanel } from './EventsPanel';
 import { MessagingPanel } from './MessagingPanel';
 import { TimetablePage } from './TimetablePage';
@@ -97,6 +102,22 @@ export function ParentDashboard({
   const [exams, setExams] = useState<ExamSchedule[]>([]);
   const [events, setEvents] = useState<SchoolEvent[]>([]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [myEnrolments, setMyEnrolments] = useState<Enquiry[]>([]);
+
+  const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [enrolSubmitting, setEnrolSubmitting] = useState(false);
+  const [enrolForm, setEnrolForm] = useState({
+    firstName: user.firstName || user.fullName.split(' ')[0] || '',
+    surname: user.surname || user.fullName.split(' ').slice(1).join(' ') || '',
+    phone: user.phone || '',
+    address: user.address || '',
+    studentName: '',
+    studentGender: 'Male' as 'Male' | 'Female',
+    studentDob: '2012-05-15',
+    formLevel: 1,
+    classId: '',
+    notes: '',
+  });
 
   const [paynowConfigured, setPaynowConfigured] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
@@ -143,10 +164,25 @@ export function ParentDashboard({
       setExams(exm);
       setEvents(evt);
 
-      const msgs = await fetchMessagesForParent(user.uid, admissions).catch(
-        () => [] as DirectMessage[],
-      );
+      const [msgs, enqs] = await Promise.all([
+        fetchMessagesForParent(user.uid, admissions).catch(() => [] as DirectMessage[]),
+        fetchEnquiriesByParent(user.uid).catch(() => [] as Enquiry[]),
+      ]);
       setMessages(msgs);
+      setMyEnrolments(enqs.filter((e) => e.type === 'admission'));
+
+      // Auto-link any newly completed enrolments to this parent's account
+      const completedAdms = enqs
+        .map((e) => (e.enrolledAdmissionNumber || '').trim().toUpperCase())
+        .filter(Boolean);
+      const currentSet = new Set(admissions.map((a) => a.trim().toUpperCase()));
+      const missingAdms = completedAdms.filter((adm) => !currentSet.has(adm));
+      if (missingAdms.length > 0) {
+        const merged = Array.from(new Set([...admissions, ...missingAdms]));
+        admissions = merged;
+        await updateUserChildAdmissions(user.uid, merged).catch(() => {});
+        onUserUpdated({ ...user, childAdmissionNumbers: merged });
+      }
 
       if (admissions.length > 0) {
         const [stus, pays, prqs, att, res, sum] = await Promise.all([
@@ -356,16 +392,133 @@ export function ParentDashboard({
             </div>
           )}
 
+          {myEnrolments.length > 0 && !['announcements', 'timetable', 'events', 'messages'].includes(activeTab) && (
+            <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-[#0B3D2E] dark:text-white">
+                    My Enrolment Applications
+                  </h2>
+                  <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                    Track every step: Class Teacher → Headmaster → Bursar &amp; Fees → Active Student
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEnrollModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5132] text-white text-xs font-bold rounded-lg cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Enrol Another Child
+                </button>
+              </div>
+              <div className="space-y-3">
+                {myEnrolments.map((enq) => {
+                  const stage = getEnquiryStage(enq);
+                  const stepLabel = (label: string, state: 'done' | 'current' | 'rejected' | 'waiting') => (
+                    <div
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 ${
+                        state === 'done'
+                          ? 'bg-[#E5F1EA] text-[#0F5132] border-[#BBD6C6]'
+                          : state === 'current'
+                            ? 'bg-[#FCF8EE] text-[#7C5607] border-[#E5C97B]'
+                            : state === 'rejected'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : 'bg-[#F4F7F5] dark:bg-[#0D1E17] text-[#6B8077] border-[#DDE8E2] dark:border-[#244336]'
+                      }`}
+                    >
+                      {state === 'done' && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                      <span>{label}</span>
+                    </div>
+                  );
+
+                  return (
+                    <div
+                      key={enq.id}
+                      className="p-4 rounded-xl border border-[#E6EFEA] dark:border-[#203D31] bg-[#F7FAF8] dark:bg-[#0D1E17] space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold text-[#0B3D2E] dark:text-white text-sm">
+                            {enq.studentName || enq.fullName}
+                          </p>
+                          <span className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                            {enq.formLevel ? `${enq.formLevel} · ` : ''}{enq.className || enq.classApplied}
+                          </span>
+                          {enq.referenceNumber && (
+                            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-[#C8D8D0] text-[#0F5132]">
+                              {enq.referenceNumber}
+                            </span>
+                          )}
+                        </div>
+                        {enq.enrolledAdmissionNumber && (
+                          <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded bg-[#0B3D2E] text-[#EBD8A2]">
+                            {enq.enrolledAdmissionNumber}
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {stepLabel(
+                          '1. Class Teacher',
+                          enq.teacherApproval?.status === 'accepted'
+                            ? 'done'
+                            : enq.teacherApproval?.status === 'rejected'
+                              ? 'rejected'
+                              : stage === 'teacher'
+                                ? 'current'
+                                : 'waiting',
+                        )}
+                        {stepLabel(
+                          '2. Headmaster',
+                          enq.headmasterApproval?.status === 'accepted'
+                            ? 'done'
+                            : enq.headmasterApproval?.status === 'rejected'
+                              ? 'rejected'
+                              : stage === 'headmaster'
+                                ? 'current'
+                                : 'waiting',
+                        )}
+                        {stepLabel(
+                          '3. Bursar & Fees',
+                          enq.bursarApproval?.status === 'accepted' || stage === 'completed'
+                            ? 'done'
+                            : enq.bursarApproval?.status === 'rejected'
+                              ? 'rejected'
+                              : stage === 'bursar'
+                                ? 'current'
+                                : 'waiting',
+                        )}
+                        {stepLabel(
+                          '4. Enrolled & Active',
+                          stage === 'completed' ? 'done' : 'waiting',
+                        )}
+                      </div>
+                      {typeof enq.initialFeeAmount === 'number' && (
+                        <p className="text-xs text-[#3B4E46] dark:text-[#C4D8CD] tabular-nums">
+                          Term Fee Updated: <strong>{formatUsd(enq.initialFeeAmount)}</strong> · Balance:{' '}
+                          <strong>{formatUsd(Math.max(0, enq.feeBalance ?? 0))}</strong>
+                          {enq.selectedSubjects && enq.selectedSubjects.length > 0
+                            ? ` · Subjects: ${enq.selectedSubjects.join(', ')}`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {children.length === 0 &&
             !['announcements', 'timetable', 'events', 'messages'].includes(activeTab) && (
               <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-6 sm:p-8 space-y-4 max-w-xl">
-                <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">Link Your Child</h1>
+                <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">
+                  {myEnrolments.length > 0 ? 'Your Enrolment Is In Progress' : 'Enrol or Link Your Child'}
+                </h1>
                 <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] leading-relaxed">
-                  No students were found for admission numbers{' '}
-                  <strong className="font-mono">
-                    {(user.childAdmissionNumbers || []).join(', ') || 'none'}
-                  </strong>
-                  . Enter the official Admission Number issued by the School Admin below.
+                  {myEnrolments.length > 0
+                    ? 'Once the Class Teacher, Headmaster, and Bursar complete approval above, your child will appear automatically here with fees, subjects, attendance, and report cards.'
+                    : 'Already enrolled? Enter the official Admission Number below, or submit a new online enrolment application.'}
                 </p>
                 <form onSubmit={handleLinkChild} className="flex flex-col sm:flex-row gap-3">
                   <input
@@ -384,6 +537,14 @@ export function ParentDashboard({
                     Link Child
                   </button>
                 </form>
+                <button
+                  type="button"
+                  onClick={() => setShowEnrollModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 border border-[#C9972C] text-[#7C5607] dark:text-[#EBD8A2] text-sm font-bold rounded-lg cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Enrol New Child
+                </button>
                 {linkMsg && <p className="text-sm text-[#0F5132] font-semibold">{linkMsg}</p>}
               </div>
             )}
@@ -922,6 +1083,179 @@ export function ParentDashboard({
                 className="px-5 py-2.5 rounded-lg bg-[#0F5132] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
               >
                 {submittingPay ? 'Submitting...' : 'Submit for Verification'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Enrol New Child Modal */}
+      {showEnrollModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!enrolForm.firstName.trim() || !enrolForm.surname.trim() || !enrolForm.address.trim() || !enrolForm.studentName.trim()) {
+                showToast('Please fill in Name, Surname, Address, and Student Full Name.');
+                return;
+              }
+              setEnrolSubmitting(true);
+              try {
+                const levelClasses = classes.filter((c) => c.level === enrolForm.formLevel);
+                const pool = levelClasses.length > 0 ? levelClasses : classes;
+                const chosen = pool.find((c) => c.id === enrolForm.classId) || pool[0] || null;
+                const classLabel = chosen ? chosen.name : `Form ${enrolForm.formLevel}`;
+                const ref = await submitEnquiry({
+                  type: 'admission',
+                  fullName: `${enrolForm.firstName.trim()} ${enrolForm.surname.trim()}`.trim(),
+                  parentFirstName: enrolForm.firstName.trim(),
+                  parentSurname: enrolForm.surname.trim(),
+                  phone: enrolForm.phone.trim(),
+                  email: user.email,
+                  address: enrolForm.address.trim(),
+                  parentUid: user.uid,
+                  formLevel: `Form ${enrolForm.formLevel}`,
+                  classId: chosen?.id || '',
+                  className: classLabel,
+                  classApplied: classLabel,
+                  studentName: enrolForm.studentName.trim(),
+                  studentGender: enrolForm.studentGender,
+                  studentDob: enrolForm.studentDob,
+                  selectedSubjects: chosen?.subjects || [],
+                  message:
+                    enrolForm.notes.trim() ||
+                    `Enrolment submitted from Parent Portal for ${enrolForm.studentName.trim()} (${classLabel}).`,
+                });
+                setShowEnrollModal(false);
+                setEnrolForm({ ...enrolForm, studentName: '', notes: '' });
+                await loadAll(user.childAdmissionNumbers || []);
+                showToast(`Enrolment submitted (Ref: ${ref})! Sent to Class Teacher for acceptance.`);
+              } finally {
+                setEnrolSubmitting(false);
+              }
+            }}
+            className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 my-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#0B3D2E]">Enrol Child</h2>
+              <button type="button" onClick={() => setShowEnrollModal(false)} className="p-2 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Parent Name *</span>
+                <input
+                  type="text"
+                  required
+                  value={enrolForm.firstName}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, firstName: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Parent Surname *</span>
+                <input
+                  type="text"
+                  required
+                  value={enrolForm.surname}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, surname: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Phone Number *</span>
+                <input
+                  type="tel"
+                  required
+                  value={enrolForm.phone}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, phone: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Home Address *</span>
+                <input
+                  type="text"
+                  required
+                  value={enrolForm.address}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, address: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold">Student Full Name *</span>
+              <input
+                type="text"
+                required
+                value={enrolForm.studentName}
+                onChange={(e) => setEnrolForm({ ...enrolForm, studentName: e.target.value })}
+                className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Gender</span>
+                <select
+                  value={enrolForm.studentGender}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, studentGender: e.target.value as 'Male' | 'Female' })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm bg-white"
+                >
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Date of Birth</span>
+                <input
+                  type="date"
+                  value={enrolForm.studentDob}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, studentDob: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Form *</span>
+                <select
+                  value={enrolForm.formLevel}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, formLevel: Number(e.target.value), classId: '' })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm bg-white"
+                >
+                  {[1, 2, 3, 4, 5, 6].map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      Form {lvl}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold">Class *</span>
+                <select
+                  value={enrolForm.classId}
+                  onChange={(e) => setEnrolForm({ ...enrolForm, classId: e.target.value })}
+                  className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm bg-white"
+                >
+                  {(classes.filter((c) => c.level === enrolForm.formLevel).length > 0
+                    ? classes.filter((c) => c.level === enrolForm.formLevel)
+                    : classes
+                  ).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({formatUsd(c.termFeeUsd)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowEnrollModal(false)} className="px-4 py-2 border border-[#C8D8D0] rounded-lg text-sm font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={enrolSubmitting} className="px-5 py-2 bg-[#0F5132] text-white rounded-lg text-sm font-bold cursor-pointer">
+                {enrolSubmitting ? 'Submitting...' : 'Submit Enrolment'}
               </button>
             </div>
           </form>

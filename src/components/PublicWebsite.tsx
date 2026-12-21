@@ -47,14 +47,25 @@ export function PublicWebsite({
 
   // Admissions / Contact enquiry form state
   const [fullName, setFullName] = useState('');
+  const [parentFirstName, setParentFirstName] = useState('');
+  const [parentSurname, setParentSurname] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
   const [studentName, setStudentName] = useState('');
-  const [classApplied, setClassApplied] = useState('Form 1');
+  const [studentGender, setStudentGender] = useState<'Male' | 'Female'>('Male');
+  const [studentDob, setStudentDob] = useState('2012-05-15');
+  const [formLevel, setFormLevel] = useState<number>(1);
+  const [selectedClassId, setSelectedClassId] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const classesForForm = classes.filter((c) => c.level === formLevel);
+  const selectableClasses = classesForForm.length > 0 ? classesForForm : classes;
+  const chosenClass =
+    selectableClasses.find((c) => c.id === selectedClassId) || selectableClasses[0] || null;
 
   const navItems: { id: PublicPage; label: string }[] = [
     { id: 'home', label: 'Home' },
@@ -73,30 +84,59 @@ export function PublicWebsite({
 
   const handleSubmitForm = async (e: React.FormEvent, type: 'admission' | 'contact') => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim() || !email.trim() || !message.trim()) {
+    const resolvedName =
+      type === 'admission'
+        ? `${parentFirstName.trim()} ${parentSurname.trim()}`.trim()
+        : fullName.trim();
+
+    if (!resolvedName || !phone.trim() || !email.trim()) {
       setSubmitError('Please fill in all required fields.');
       return;
     }
+    if (type === 'admission' && (!address.trim() || !studentName.trim())) {
+      setSubmitError('Please enter your Home Address and the Student Full Name.');
+      return;
+    }
+    if (type === 'contact' && !message.trim()) {
+      setSubmitError('Please enter your message.');
+      return;
+    }
+
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const classLabel = chosenClass ? chosenClass.name : `Form ${formLevel}`;
       const referenceNumber = await submitEnquiry({
         type,
-        fullName,
+        fullName: resolvedName,
+        parentFirstName: type === 'admission' ? parentFirstName.trim() : undefined,
+        parentSurname: type === 'admission' ? parentSurname.trim() : undefined,
         phone,
         email,
-        classApplied: type === 'admission' ? classApplied : '',
+        address: type === 'admission' ? address.trim() : undefined,
+        formLevel: type === 'admission' ? `Form ${formLevel}` : undefined,
+        classId: type === 'admission' ? chosenClass?.id || '' : undefined,
+        className: type === 'admission' ? classLabel : undefined,
+        classApplied: type === 'admission' ? classLabel : '',
         studentName: type === 'admission' ? studentName : '',
-        message,
+        studentGender: type === 'admission' ? studentGender : undefined,
+        studentDob: type === 'admission' ? studentDob : undefined,
+        selectedSubjects: type === 'admission' ? chosenClass?.subjects || [] : undefined,
+        message:
+          message.trim() ||
+          `Online enrolment for ${studentName.trim()} into ${classLabel}. Address: ${address.trim()}.`,
       });
       setSubmitSuccess(
         type === 'admission'
-          ? `Thank you. Your enrolment request has been received. Application Reference: ${referenceNumber}. Please keep this reference for follow-up.`
+          ? `Thank you. Your enrolment for ${studentName} (${classLabel}) has been submitted to the Class Teacher → Headmaster → Bursar queue. Reference: ${referenceNumber}.`
           : `Thank you. Your message has been sent to our school office (Ref: ${referenceNumber}).`,
       );
       setFullName('');
+      setParentFirstName('');
+      setParentSurname('');
       setPhone('');
       setEmail('');
+      setAddress('');
       setStudentName('');
       setMessage('');
     } catch {
@@ -550,7 +590,14 @@ export function PublicWebsite({
                 onSubmit={(e) => handleSubmitForm(e, 'admission')}
                 className="lg:col-span-7 bg-white border border-[#DDE8E2] rounded-xl p-6 sm:p-8 space-y-5"
               >
-                <h2 className="text-xl font-bold text-[#0B3D2E]">Online Enrolment Enquiry</h2>
+                <div className="space-y-1">
+                  <h2 className="text-xl font-bold text-[#0B3D2E]">Online Student Enrolment</h2>
+                  <p className="text-xs text-[#4F635B]">
+                    Flow: <strong>1. Parent Enrols</strong> → <strong>2. Class Teacher Accepts</strong> →{' '}
+                    <strong>3. Headmaster Accepts</strong> → <strong>4. Bursar Accepts &amp; Updates Fees</strong> →{' '}
+                    <strong>5. Subjects, Attendance &amp; Report Ready</strong>
+                  </p>
+                </div>
 
                 {submitSuccess && (
                   <div className="p-4 rounded-lg bg-[#E5F1EA] text-[#0B3D2E] text-sm font-medium flex items-center gap-3">
@@ -566,16 +613,30 @@ export function PublicWebsite({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="block space-y-1.5">
-                    <span className="text-sm font-semibold text-[#17241F]">Parent / Guardian Name *</span>
+                    <span className="text-sm font-semibold text-[#17241F]">Parent Name *</span>
                     <input
                       type="text"
                       required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g. Mrs. R. Moyo"
+                      value={parentFirstName}
+                      onChange={(e) => setParentFirstName(e.target.value)}
+                      placeholder="e.g. Rudo"
                       className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
                     />
                   </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-[#17241F]">Parent Surname *</span>
+                    <input
+                      type="text"
+                      required
+                      value={parentSurname}
+                      onChange={(e) => setParentSurname(e.target.value)}
+                      placeholder="e.g. Moyo"
+                      className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="block space-y-1.5">
                     <span className="text-sm font-semibold text-[#17241F]">Phone Number *</span>
                     <input
@@ -587,9 +648,6 @@ export function PublicWebsite({
                       className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
                     />
                   </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <label className="block space-y-1.5">
                     <span className="text-sm font-semibold text-[#17241F]">Email Address *</span>
                     <input
@@ -601,40 +659,102 @@ export function PublicWebsite({
                       className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
                     />
                   </label>
-                  <label className="block space-y-1.5">
-                    <span className="text-sm font-semibold text-[#17241F]">Student Full Name</span>
+                </div>
+
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-semibold text-[#17241F]">Home Address *</span>
+                  <input
+                    type="text"
+                    required
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="House number, street, suburb, Harare"
+                    className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <label className="block space-y-1.5 sm:col-span-1">
+                    <span className="text-sm font-semibold text-[#17241F]">Student Full Name *</span>
                     <input
                       type="text"
+                      required
                       value={studentName}
                       onChange={(e) => setStudentName(e.target.value)}
                       placeholder="e.g. Tadiwa Moyo"
                       className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
                     />
                   </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-[#17241F]">Gender</span>
+                    <select
+                      value={studentGender}
+                      onChange={(e) => setStudentGender(e.target.value as 'Male' | 'Female')}
+                      className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                    >
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-[#17241F]">Date of Birth</span>
+                    <input
+                      type="date"
+                      value={studentDob}
+                      onChange={(e) => setStudentDob(e.target.value)}
+                      className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                    />
+                  </label>
                 </div>
 
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-semibold text-[#17241F]">Class Applying For</span>
-                  <select
-                    value={classApplied}
-                    onChange={(e) => setClassApplied(e.target.value)}
-                    className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
-                  >
-                    {['Form 1', 'Form 2', 'Form 3', 'Form 4', 'Form 5 (Lower 6)', 'Form 6 (Upper 6)'].map(
-                      (lvl) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-[#17241F]">Form *</span>
+                    <select
+                      value={formLevel}
+                      onChange={(e) => {
+                        setFormLevel(Number(e.target.value));
+                        setSelectedClassId('');
+                      }}
+                      className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((lvl) => (
                         <option key={lvl} value={lvl}>
-                          {lvl}
+                          Form {lvl} {lvl === 5 ? '(Lower 6)' : lvl === 6 ? '(Upper 6)' : ''}
                         </option>
-                      ),
-                    )}
-                  </select>
-                </label>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold text-[#17241F]">Class *</span>
+                    <select
+                      value={chosenClass?.id || ''}
+                      onChange={(e) => setSelectedClassId(e.target.value)}
+                      className="w-full h-12 px-4 rounded-lg border border-[#C8D8D0] text-base bg-white focus:border-[#0F5132]"
+                    >
+                      {selectableClasses.length > 0 ? (
+                        selectableClasses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} — {formatUsd(c.termFeeUsd)}/term
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">Form {formLevel} (Stream assigned by school)</option>
+                      )}
+                    </select>
+                  </label>
+                </div>
+
+                {chosenClass && chosenClass.subjects.length > 0 && (
+                  <p className="text-xs text-[#3B4E46] bg-[#F2F7F4] border border-[#DDE8E2] rounded-lg px-3.5 py-2.5">
+                    <strong>Subjects for {chosenClass.name}:</strong> {chosenClass.subjects.join(', ')}
+                  </p>
+                )}
 
                 <label className="block space-y-1.5">
-                  <span className="text-sm font-semibold text-[#17241F]">Notes or Questions *</span>
+                  <span className="text-sm font-semibold text-[#17241F]">Notes or Previous School</span>
                   <textarea
-                    required
-                    rows={4}
+                    rows={3}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Share previous school or preferred start term..."
@@ -647,7 +767,7 @@ export function PublicWebsite({
                   disabled={submitting}
                   className="w-full h-13 bg-[#0F5132] hover:bg-[#0B3D2E] disabled:opacity-60 text-white text-base font-bold rounded-lg transition-colors cursor-pointer"
                 >
-                  {submitting ? 'Sending Application...' : 'Submit Enrolment Request'}
+                  {submitting ? 'Submitting Enrolment...' : 'Submit Enrolment Application'}
                 </button>
               </form>
             </div>

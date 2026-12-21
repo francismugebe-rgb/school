@@ -10,8 +10,12 @@ import {
   EyeOff,
   FileCheck2,
   MessageSquare,
+  Pencil,
   Save,
+  Sparkles,
+  UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   fetchAllStudents,
@@ -19,15 +23,18 @@ import {
   fetchAssignments,
   fetchAttendanceByClass,
   fetchClasses,
+  fetchEnquiries,
   fetchExams,
   fetchMessagesForStaff,
   fetchReportSummariesByClass,
   fetchResultsByClass,
   fetchTimetables,
+  initializeClassTermReports,
   publishAllClassReports,
   saveClassAttendance,
   saveReportComments,
   saveSubjectMarksAndRecalculate,
+  updateStudentSubjects,
 } from '../lib/db';
 import { calculateGrade, calculateWeightedTotal, ordinalSuffix } from '../lib/grading';
 import { downloadReportCardPdf } from '../lib/pdf';
@@ -37,6 +44,7 @@ import {
   AttendanceRecord,
   AttendanceStatus,
   DirectMessage,
+  Enquiry,
   ExamSchedule,
   ReportSummary,
   SchoolClass,
@@ -49,6 +57,7 @@ import {
 import { AcademicsExtraPanel } from './AcademicsExtraPanel';
 import { AnnouncementsPage } from './AnnouncementsPage';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { EnrollmentPipelinePanel, getEnquiryStage } from './EnrollmentPipelinePanel';
 import { MessagingPanel } from './MessagingPanel';
 import { TimetablePage } from './TimetablePage';
 
@@ -85,6 +94,10 @@ export function TeacherDashboard({
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [exams, setExams] = useState<ExamSchedule[]>([]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
+  const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
+  const [subjectEditStudent, setSubjectEditStudent] = useState<Student | null>(null);
+  const [subjectEditText, setSubjectEditText] = useState('');
+  const [generatingReports, setGeneratingReports] = useState(false);
 
   const [selectedClassId, setSelectedClassId] = useState(user.assignedClassId || '');
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
@@ -140,14 +153,16 @@ export function TeacherDashboard({
       }
 
       if (!embedded) {
-        const [asg, exm, msg] = await Promise.all([
+        const [asg, exm, msg, enq] = await Promise.all([
           fetchAssignments().catch(() => [] as Assignment[]),
           fetchExams().catch(() => [] as ExamSchedule[]),
           fetchMessagesForStaff().catch(() => [] as DirectMessage[]),
+          fetchEnquiries().catch(() => [] as Enquiry[]),
         ]);
         setAssignments(asg);
         setExams(exm);
         setMessages(msg);
+        setEnquiries(enq);
       }
     } finally {
       setLoading(false);
@@ -188,13 +203,24 @@ export function TeacherDashboard({
       );
   }, [allStudents, selectedClassId, effectiveSearch]);
 
+  const availableSubjects = useMemo(() => {
+    const set = new Set<string>(currentClass?.subjects || []);
+    classStudents.forEach((s) => (s.subjects || []).forEach((sub) => set.add(sub)));
+    return Array.from(set);
+  }, [currentClass, classStudents]);
+
+  const pendingTeacherEnrolments = useMemo(
+    () => enquiries.filter((e) => e.type === 'admission' && getEnquiryStage(e) === 'teacher'),
+    [enquiries],
+  );
+
   useEffect(() => {
-    if (currentClass && currentClass.subjects.length > 0) {
-      if (!selectedSubject || !currentClass.subjects.includes(selectedSubject)) {
-        setSelectedSubject(currentClass.subjects[0]);
+    if (availableSubjects.length > 0) {
+      if (!selectedSubject || !availableSubjects.includes(selectedSubject)) {
+        setSelectedSubject(availableSubjects[0]);
       }
     }
-  }, [currentClass, selectedSubject]);
+  }, [availableSubjects, selectedSubject]);
 
   useEffect(() => {
     const draft: Record<string, AttendanceStatus> = {};
@@ -326,8 +352,39 @@ export function TeacherDashboard({
     };
   };
 
+  const handleGenerateTermReports = async () => {
+    if (!currentClass) return;
+    setGeneratingReports(true);
+    try {
+      const studentsInClass = allStudents.filter(
+        (s) => s.classId === selectedClassId && (s.status || 'active') === 'active',
+      );
+      const count = await initializeClassTermReports({
+        classId: currentClass.id,
+        classStudents: studentsInClass,
+        existingResults: results,
+        existingSummaries: summaries,
+        term: school.currentTerm,
+        academicYear: school.academicYear,
+        schoolName: school.schoolName,
+        gradingScale,
+      });
+      await loadClassData(selectedClassId);
+      showToast(`Generated/refreshed ${count} term report card(s) for ${currentClass.name}.`);
+    } finally {
+      setGeneratingReports(false);
+    }
+  };
+
   const tabs: NavTab[] = [
     { id: 'students', label: 'My Class', icon: <Users className="w-5 h-5" /> },
+    {
+      id: 'enrolments',
+      label: 'Enrolments',
+      shortLabel: 'Enrol',
+      badge: pendingTeacherEnrolments.length,
+      icon: <UserCheck className="w-5 h-5" />,
+    },
     { id: 'attendance', label: 'Attendance', icon: <CheckSquare className="w-5 h-5" /> },
     { id: 'marks', label: 'Enter Marks', shortLabel: 'Marks', icon: <ClipboardList className="w-5 h-5" /> },
     { id: 'reports', label: 'Report Cards', shortLabel: 'Reports', icon: <FileCheck2 className="w-5 h-5" /> },
@@ -388,6 +445,17 @@ export function TeacherDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'reports' && (
+              <button
+                type="button"
+                disabled={generatingReports || classStudents.length === 0}
+                onClick={handleGenerateTermReports}
+                className="inline-flex items-center gap-1.5 h-11 px-4 rounded-lg bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                <Sparkles className="w-4 h-4" />
+                {generatingReports ? 'Generating...' : 'Generate Term Reports'}
+              </button>
+            )}
             {activeTab === 'reports' && canApproveReports && summaries.length > 0 && (
               <>
                 <button
@@ -432,23 +500,38 @@ export function TeacherDashboard({
               {classStudents.map((s) => {
                 const stats = getAttendanceStats(s.id);
                 const summary = summaries.find((sum) => sum.studentId === s.id);
+                const stuSubjects = s.subjects && s.subjects.length > 0 ? s.subjects : currentClass?.subjects || [];
                 return (
                   <div
                     key={s.id}
-                    className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 flex items-center justify-between gap-4"
+                    className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 flex items-start justify-between gap-4"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-1.5">
                       <p className="font-bold text-[#0B3D2E] dark:text-white text-base truncate">
                         {s.fullName}
                       </p>
                       <p className="text-xs font-mono text-[#4F635B] dark:text-[#9EB8AA]">
                         {s.admissionNumber}
                       </p>
-                      <p className="text-sm text-[#3B4E46] dark:text-[#C4D8CD] mt-2">
+                      <p className="text-sm text-[#3B4E46] dark:text-[#C4D8CD]">
                         Attendance: <strong className="text-[#0F5132] dark:text-[#86EFAC]">{stats.present}P</strong> ·{' '}
                         <strong className="text-red-700 dark:text-red-400">{stats.absent}A</strong> ·{' '}
                         <strong className="text-[#996B0C] dark:text-[#EBD8A2]">{stats.late}L</strong>
                       </p>
+                      <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                        <strong>Subjects:</strong> {stuSubjects.join(', ') || 'None assigned'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubjectEditStudent(s);
+                          setSubjectEditText(stuSubjects.join(', '));
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F5132] dark:text-[#86EFAC] hover:underline cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Edit Subjects
+                      </button>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="text-2xl font-bold text-[#0F5132] dark:text-[#86EFAC] tabular-nums">
@@ -457,7 +540,9 @@ export function TeacherDashboard({
                       <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
                         {summary
                           ? `Grade ${summary.overallGrade}${
-                              rankingsEnabled ? ` · ${ordinalSuffix(summary.classPosition)}` : ''
+                              rankingsEnabled && summary.overallGrade !== 'N/A'
+                                ? ` · ${ordinalSuffix(summary.classPosition)}`
+                                : ''
                             }`
                           : 'No marks yet'}
                       </p>
@@ -471,6 +556,20 @@ export function TeacherDashboard({
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'enrolments' && !embedded && (
+            <EnrollmentPipelinePanel
+              school={school}
+              user={user}
+              classes={classes}
+              enquiries={enquiries}
+              existingStudentsCount={allStudents.length}
+              existingPaymentsCount={0}
+              onRefresh={loadBase}
+              onToast={showToast}
+              onJumpToAcademic={(tab) => setActiveTab(tab)}
+            />
           )}
 
           {activeTab === 'attendance' && (
@@ -558,7 +657,7 @@ export function TeacherDashboard({
                     onChange={(e) => setSelectedSubject(e.target.value)}
                     className="h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm font-semibold"
                   >
-                    {(currentClass?.subjects || []).map((sub) => (
+                    {availableSubjects.map((sub) => (
                       <option key={sub} value={sub}>
                         {sub}
                       </option>
@@ -834,6 +933,51 @@ export function TeacherDashboard({
             />
           )}
         </>
+      )}
+      {subjectEditStudent && (
+        <div className="fixed inset-0 z-50 bg-black/50 p-4 flex items-center justify-center">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const nextSubs = subjectEditText
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean);
+              await updateStudentSubjects(subjectEditStudent.id, nextSubs);
+              setSubjectEditStudent(null);
+              await loadBase();
+              showToast(`Subjects updated for ${subjectEditStudent.fullName}.`);
+            }}
+            className="bg-white rounded-xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-[#0B3D2E]">
+                Update Subjects · {subjectEditStudent.fullName}
+              </h2>
+              <button type="button" onClick={() => setSubjectEditStudent(null)} className="p-2 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold">Assigned Subjects (comma-separated)</span>
+              <textarea
+                rows={3}
+                value={subjectEditText}
+                onChange={(e) => setSubjectEditText(e.target.value)}
+                placeholder="Mathematics, English, Science, History..."
+                className="w-full p-3 rounded-lg border border-[#C8D8D0] text-sm"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setSubjectEditStudent(null)} className="px-4 py-2 border border-[#C8D8D0] rounded-lg text-sm font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" className="px-5 py-2 bg-[#0F5132] text-white rounded-lg text-sm font-bold cursor-pointer">
+                Save Subjects
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </>
   );
