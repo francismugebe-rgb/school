@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Crown, Globe, LogOut, Menu, Search, X } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/defaults';
+import { useEffect, useState } from 'react';
+import { Crown, Globe, LogOut, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { BOOTSTRAPPED_ADMIN_EMAIL, ROLE_LABELS } from '../lib/defaults';
 import { SchoolSettings, UserProfile } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 
@@ -26,14 +26,6 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin Portal',
-  bursar: 'Bursar Portal',
-  teacher: 'Teacher Portal',
-  parent: 'Parent Portal',
-  student: 'Student Portal',
-};
-
 export function DashboardShell({
   school,
   user,
@@ -47,6 +39,27 @@ export function DashboardShell({
   children,
 }: DashboardShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ecc_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('ecc_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage restriction
+    }
+  }, [darkMode]);
 
   const isSuperAdmin =
     user.role === 'admin' &&
@@ -54,7 +67,7 @@ export function DashboardShell({
 
   const portalLabel = isSuperAdmin
     ? 'Super Admin'
-    : ROLE_LABELS[user.role] || 'School Portal';
+    : `${ROLE_LABELS[user.role] || 'School'} Portal`;
 
   // Group tabs by optional section preserving order
   const sections: { title?: string; items: NavTab[] }[] = [];
@@ -77,7 +90,7 @@ export function DashboardShell({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7FAF8] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F7FAF8] dark:bg-[#0B1B15] text-[#17241F] dark:text-[#E7F2EC] flex flex-col lg:flex-row transition-colors overflow-x-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-[272px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B3D2E] text-white border-r border-[#06281E]">
         <div className="p-5 border-b border-white/10">
@@ -160,19 +173,20 @@ export function DashboardShell({
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-[272px] flex flex-col min-h-screen">
         {/* Top Header */}
-        <header className="sticky top-0 z-30 bg-white border-b border-[#DDE8E2]">
-          <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white dark:bg-[#0F241C] border-b border-[#DDE8E2] dark:border-[#1E3B2F] transition-colors">
+          <div className="px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0 lg:hidden">
               <SchoolLogo
                 logoUrl={school.logoUrl}
                 schoolName={school.schoolName}
                 size="sm"
+                lightText={darkMode}
               />
             </div>
 
-            <div className="hidden lg:flex items-center gap-2.5 text-sm text-[#4F635B] min-w-0">
+            <div className="hidden lg:flex items-center gap-2.5 text-sm text-[#4F635B] dark:text-[#9EB8AA] min-w-0">
               {isSuperAdmin && <Crown className="w-4 h-4 text-[#C9972C] shrink-0" />}
-              <span className="font-bold text-[#0B3D2E]">{portalLabel}</span>
+              <span className="font-bold text-[#0B3D2E] dark:text-white">{portalLabel}</span>
               <span aria-hidden="true">·</span>
               <span>
                 {school.currentTerm} {school.academicYear}
@@ -181,22 +195,32 @@ export function DashboardShell({
               <span className="truncate">{school.city}</span>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              <label className="relative hidden sm:block w-60 lg:w-72">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              <label className="relative hidden sm:block w-56 lg:w-72">
                 <Search className="w-4 h-4 text-[#6B8077] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={globalSearch}
                   onChange={(e) => onGlobalSearchChange(e.target.value)}
                   placeholder="Search students, receipts..."
-                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#F2F7F4] border border-transparent focus:border-[#0F5132] focus:bg-white text-sm text-[#17241F]"
+                  className="w-full h-10 pl-9 pr-3 rounded-lg bg-[#F2F7F4] dark:bg-[#173227] border border-transparent focus:border-[#0F5132] focus:bg-white dark:focus:bg-[#1D3E30] text-sm text-[#17241F] dark:text-white"
                 />
               </label>
 
               <button
                 type="button"
+                onClick={() => setDarkMode((prev) => !prev)}
+                className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#DCE6E0] dark:border-[#244336] text-[#0B3D2E] dark:text-[#EBD8A2] hover:bg-[#F2F7F4] dark:hover:bg-[#173227] cursor-pointer transition-colors"
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                title={darkMode ? 'Light mode' : 'Dark mode'}
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
                 onClick={onSignOut}
-                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#DCE6E0] text-[#0B3D2E] cursor-pointer"
+                className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg border border-[#DCE6E0] dark:border-[#244336] text-[#0B3D2E] dark:text-white cursor-pointer"
                 aria-label="Sign out"
               >
                 <LogOut className="w-4 h-4" />
@@ -206,7 +230,7 @@ export function DashboardShell({
         </header>
 
         {/* Scrollable Content */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-7xl w-full mx-auto min-w-0">
           <div className="sm:hidden mb-4">
             <label className="relative block">
               <Search className="w-4 h-4 text-[#6B8077] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -215,7 +239,7 @@ export function DashboardShell({
                 value={globalSearch}
                 onChange={(e) => onGlobalSearchChange(e.target.value)}
                 placeholder="Search students, classes, receipts..."
-                className="w-full h-11 pl-10 pr-4 rounded-lg bg-white border border-[#D4E2DA] text-base text-[#17241F]"
+                className="w-full h-11 pl-10 pr-4 rounded-lg bg-white dark:bg-[#132920] border border-[#D4E2DA] dark:border-[#244336] text-base text-[#17241F] dark:text-white"
               />
             </label>
           </div>
@@ -226,7 +250,7 @@ export function DashboardShell({
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#DDE8E2] grid grid-flow-col auto-cols-fr"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#0F241C] border-t border-[#DDE8E2] dark:border-[#1E3B2F] grid grid-flow-col auto-cols-fr"
       >
         {mobilePrimaryTabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -236,7 +260,9 @@ export function DashboardShell({
               type="button"
               onClick={() => handleSelect(tab.id)}
               className={`min-h-[60px] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                active ? 'text-[#0F5132] bg-[#F2F7F4]' : 'text-[#5A6E65]'
+                active
+                  ? 'text-[#0F5132] dark:text-[#EBD8A2] bg-[#F2F7F4] dark:bg-[#183428]'
+                  : 'text-[#5A6E65] dark:text-[#9EB8AA]'
               }`}
             >
               <span>{tab.icon}</span>

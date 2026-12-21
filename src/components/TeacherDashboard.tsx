@@ -1,22 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  BookOpen,
   CalendarDays,
+  CheckCircle2,
   CheckSquare,
   ClipboardList,
   Download,
+  EyeOff,
   FileCheck2,
+  MessageSquare,
   Save,
   Users,
 } from 'lucide-react';
 import {
   fetchAllStudents,
   fetchAnnouncements,
+  fetchAssignments,
   fetchAttendanceByClass,
   fetchClasses,
+  fetchExams,
+  fetchMessagesForStaff,
   fetchReportSummariesByClass,
   fetchResultsByClass,
   fetchTimetables,
+  publishAllClassReports,
   saveClassAttendance,
   saveReportComments,
   saveSubjectMarksAndRecalculate,
@@ -25,8 +33,11 @@ import { calculateGrade, calculateWeightedTotal, ordinalSuffix } from '../lib/gr
 import { downloadReportCardPdf } from '../lib/pdf';
 import {
   Announcement,
+  Assignment,
   AttendanceRecord,
   AttendanceStatus,
+  DirectMessage,
+  ExamSchedule,
   ReportSummary,
   SchoolClass,
   SchoolSettings,
@@ -35,8 +46,10 @@ import {
   Timetable,
   UserProfile,
 } from '../types';
+import { AcademicsExtraPanel } from './AcademicsExtraPanel';
 import { AnnouncementsPage } from './AnnouncementsPage';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { MessagingPanel } from './MessagingPanel';
 import { TimetablePage } from './TimetablePage';
 
 interface TeacherDashboardProps {
@@ -69,6 +82,9 @@ export function TeacherDashboard({
   const [allStudents, setAllStudents] = useState<Student[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [timetables, setTimetables] = useState<Timetable[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [exams, setExams] = useState<ExamSchedule[]>([]);
+  const [messages, setMessages] = useState<DirectMessage[]>([]);
 
   const [selectedClassId, setSelectedClassId] = useState(user.assignedClassId || '');
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
@@ -93,6 +109,9 @@ export function TeacherDashboard({
   >({});
 
   const [toast, setToast] = useState<string | null>(null);
+  const canApproveReports = user.role === 'admin' || user.role === 'headmaster';
+  const gradingScale = school.gradingScale || 'olevel';
+  const rankingsEnabled = school.rankingsEnabled !== false;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -113,9 +132,22 @@ export function TeacherDashboard({
       setAnnouncements(a);
       setTimetables(tt);
       if (!selectedClassId && c.length > 0) {
-        setSelectedClassId(user.assignedClassId && c.some((x) => x.id === user.assignedClassId)
-          ? user.assignedClassId
-          : c[0].id);
+        setSelectedClassId(
+          user.assignedClassId && c.some((x) => x.id === user.assignedClassId)
+            ? user.assignedClassId
+            : c[0].id,
+        );
+      }
+
+      if (!embedded) {
+        const [asg, exm, msg] = await Promise.all([
+          fetchAssignments().catch(() => [] as Assignment[]),
+          fetchExams().catch(() => [] as ExamSchedule[]),
+          fetchMessagesForStaff().catch(() => [] as DirectMessage[]),
+        ]);
+        setAssignments(asg);
+        setExams(exm);
+        setMessages(msg);
       }
     } finally {
       setLoading(false);
@@ -148,7 +180,7 @@ export function TeacherDashboard({
   const classStudents = useMemo(() => {
     const q = effectiveSearch.trim().toLowerCase();
     return allStudents
-      .filter((s) => s.classId === selectedClassId)
+      .filter((s) => s.classId === selectedClassId && (s.status || 'active') === 'active')
       .filter((s) =>
         !q
           ? true
@@ -156,7 +188,6 @@ export function TeacherDashboard({
       );
   }, [allStudents, selectedClassId, effectiveSearch]);
 
-  // Keep selected subject valid for selected class
   useEffect(() => {
     if (currentClass && currentClass.subjects.length > 0) {
       if (!selectedSubject || !currentClass.subjects.includes(selectedSubject)) {
@@ -165,7 +196,6 @@ export function TeacherDashboard({
     }
   }, [currentClass, selectedSubject]);
 
-  // Populate attendance draft when date/records change
   useEffect(() => {
     const draft: Record<string, AttendanceStatus> = {};
     allStudents
@@ -179,7 +209,6 @@ export function TeacherDashboard({
     setAttendanceDraft(draft);
   }, [attendanceDate, attendanceRecords, allStudents, selectedClassId]);
 
-  // Populate marks draft when subject/results change
   useEffect(() => {
     const draft: Record<string, { test1: number; test2: number; exam: number; comment: string }> = {};
     allStudents
@@ -202,7 +231,6 @@ export function TeacherDashboard({
     setMarksDraft(draft);
   }, [selectedSubject, results, allStudents, selectedClassId, school.currentTerm, school.academicYear]);
 
-  // Populate comment drafts
   useEffect(() => {
     const draft: Record<string, { teacher: string; head: string }> = {};
     summaries.forEach((sum) => {
@@ -218,7 +246,9 @@ export function TeacherDashboard({
     if (!currentClass) return;
     setSavingAttendance(true);
     try {
-      const studentsInClass = allStudents.filter((s) => s.classId === selectedClassId);
+      const studentsInClass = allStudents.filter(
+        (s) => s.classId === selectedClassId && (s.status || 'active') === 'active',
+      );
       await saveClassAttendance({
         classId: currentClass.id,
         className: currentClass.name,
@@ -243,7 +273,9 @@ export function TeacherDashboard({
     if (!currentClass || !selectedSubject) return;
     setSavingMarks(true);
     try {
-      const studentsInClass = allStudents.filter((s) => s.classId === selectedClassId);
+      const studentsInClass = allStudents.filter(
+        (s) => s.classId === selectedClassId && (s.status || 'active') === 'active',
+      );
       await saveSubjectMarksAndRecalculate({
         classId: currentClass.id,
         className: currentClass.name,
@@ -259,13 +291,30 @@ export function TeacherDashboard({
         existingSummaries: summaries,
         recordedByUid: user.uid,
         recordedByName: user.fullName,
+        gradingScale,
       });
       await loadClassData(selectedClassId);
       onDataChanged?.();
-      showToast(`Saved ${selectedSubject} marks and updated averages & class positions.`);
+      showToast(
+        `Saved ${selectedSubject} marks (${gradingScale === 'alevel' ? 'A-Level' : 'O-Level'} scale) and updated class averages.`,
+      );
     } finally {
       setSavingMarks(false);
     }
+  };
+
+  const handlePublishAll = async (publish: boolean) => {
+    const termSummaries = summaries.filter(
+      (s) => s.term === school.currentTerm && s.academicYear === school.academicYear,
+    );
+    if (termSummaries.length === 0) return;
+    await publishAllClassReports(termSummaries, user.fullName, publish);
+    await loadClassData(selectedClassId);
+    showToast(
+      publish
+        ? `Approved & published ${termSummaries.length} report cards for ${currentClass?.name}.`
+        : `Unpublished ${termSummaries.length} report cards (hidden from parents/students).`,
+    );
   };
 
   const getAttendanceStats = (studentId: string) => {
@@ -282,6 +331,8 @@ export function TeacherDashboard({
     { id: 'attendance', label: 'Attendance', icon: <CheckSquare className="w-5 h-5" /> },
     { id: 'marks', label: 'Enter Marks', shortLabel: 'Marks', icon: <ClipboardList className="w-5 h-5" /> },
     { id: 'reports', label: 'Report Cards', shortLabel: 'Reports', icon: <FileCheck2 className="w-5 h-5" /> },
+    { id: 'academics', label: 'Homework & Exams', shortLabel: 'Homework', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'messages', label: 'Messages', icon: <MessageSquare className="w-5 h-5" /> },
     { id: 'timetable', label: 'Timetable', icon: <CalendarDays className="w-5 h-5" /> },
     { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', icon: <Bell className="w-5 h-5" /> },
   ];
@@ -289,7 +340,7 @@ export function TeacherDashboard({
   const innerContent = (
     <>
       {embedded && (
-        <div className="mb-5 flex flex-wrap items-center gap-1 p-1 bg-[#EBF3EE] rounded-lg w-fit max-w-full overflow-x-auto">
+        <div className="mb-5 flex flex-wrap items-center gap-1 p-1 bg-[#EBF3EE] dark:bg-[#132920] rounded-lg w-fit max-w-full overflow-x-auto">
           {(
             [
               ['attendance', 'Attendance', <CheckSquare key="a" className="w-4 h-4" />],
@@ -303,7 +354,9 @@ export function TeacherDashboard({
               type="button"
               onClick={() => setActiveTab(id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === id ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+                activeTab === id
+                  ? 'bg-white dark:bg-[#1D3B2F] text-[#0B3D2E] dark:text-white shadow-sm'
+                  : 'text-[#4F635B] dark:text-[#9EB8AA]'
               }`}
             >
               {icon}
@@ -314,42 +367,64 @@ export function TeacherDashboard({
       )}
 
       {toast && (
-        <div className="mb-5 p-4 rounded-lg bg-[#E5F1EA] border border-[#BBD6C6] text-[#0B3D2E] text-sm font-semibold">
+        <div className="mb-5 p-4 rounded-lg bg-[#E5F1EA] dark:bg-[#173628] border border-[#BBD6C6] dark:border-[#2C5A44] text-[#0B3D2E] dark:text-[#E7F2EC] text-sm font-semibold">
           {toast}
         </div>
       )}
 
-      {/* Class Selector Header */}
       {['students', 'attendance', 'marks', 'reports'].includes(activeTab) && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] dark:text-white">
               {activeTab === 'students' && 'My Class Students'}
               {activeTab === 'attendance' && 'Daily Attendance'}
               {activeTab === 'marks' && 'Marks Entry'}
               {activeTab === 'reports' && 'Report Cards (PDF)'}
             </h1>
-            <p className="text-sm text-[#4F635B] mt-1">
-              {currentClass?.name || 'Select a class'} · {school.currentTerm} {school.academicYear}
+            <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] mt-1">
+              {currentClass?.name || 'Select a class'} · {school.currentTerm} {school.academicYear} ·{' '}
+              {gradingScale === 'alevel' ? 'A-Level' : 'O-Level'} Grading
             </p>
           </div>
 
-          <select
-            value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
-            className="h-11 px-4 rounded-lg border border-[#C8D8D0] bg-white text-sm font-semibold text-[#0B3D2E]"
-          >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'reports' && canApproveReports && summaries.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handlePublishAll(true)}
+                  className="inline-flex items-center gap-1.5 h-11 px-4 rounded-lg bg-[#C9972C] hover:bg-[#B08322] text-[#06281E] text-xs font-bold cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Approve &amp; Publish All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePublishAll(false)}
+                  className="inline-flex items-center gap-1.5 h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] text-xs font-semibold cursor-pointer"
+                >
+                  <EyeOff className="w-4 h-4" />
+                  Hide All
+                </button>
+              </>
+            )}
+            <select
+              value={selectedClassId}
+              onChange={(e) => setSelectedClassId(e.target.value)}
+              className="h-11 px-4 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#132920] text-sm font-semibold text-[#0B3D2E] dark:text-white"
+            >
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       )}
 
       {loading ? (
-        <div className="h-48 rounded-xl bg-white border border-[#DDE8E2] animate-pulse" />
+        <div className="h-48 rounded-xl bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] animate-pulse" />
       ) : (
         <>
           {activeTab === 'students' && (
@@ -358,30 +433,41 @@ export function TeacherDashboard({
                 const stats = getAttendanceStats(s.id);
                 const summary = summaries.find((sum) => sum.studentId === s.id);
                 return (
-                  <div key={s.id} className="bg-white border border-[#DDE8E2] rounded-xl p-5 flex items-center justify-between gap-4">
+                  <div
+                    key={s.id}
+                    className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 flex items-center justify-between gap-4"
+                  >
                     <div className="min-w-0">
-                      <p className="font-bold text-[#0B3D2E] text-base truncate">{s.fullName}</p>
-                      <p className="text-xs font-mono text-[#4F635B]">{s.admissionNumber}</p>
-                      <p className="text-sm text-[#3B4E46] mt-2">
-                        Attendance: <strong className="text-[#0F5132]">{stats.present}P</strong> ·{' '}
-                        <strong className="text-red-700">{stats.absent}A</strong> ·{' '}
-                        <strong className="text-[#996B0C]">{stats.late}L</strong>
+                      <p className="font-bold text-[#0B3D2E] dark:text-white text-base truncate">
+                        {s.fullName}
+                      </p>
+                      <p className="text-xs font-mono text-[#4F635B] dark:text-[#9EB8AA]">
+                        {s.admissionNumber}
+                      </p>
+                      <p className="text-sm text-[#3B4E46] dark:text-[#C4D8CD] mt-2">
+                        Attendance: <strong className="text-[#0F5132] dark:text-[#86EFAC]">{stats.present}P</strong> ·{' '}
+                        <strong className="text-red-700 dark:text-red-400">{stats.absent}A</strong> ·{' '}
+                        <strong className="text-[#996B0C] dark:text-[#EBD8A2]">{stats.late}L</strong>
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-2xl font-bold text-[#0F5132] tabular-nums">
+                      <p className="text-2xl font-bold text-[#0F5132] dark:text-[#86EFAC] tabular-nums">
                         {summary ? `${summary.average}%` : '-'}
                       </p>
-                      <p className="text-xs text-[#4F635B]">
-                        {summary ? `Grade ${summary.overallGrade} · ${ordinalSuffix(summary.classPosition)}` : 'No marks yet'}
+                      <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                        {summary
+                          ? `Grade ${summary.overallGrade}${
+                              rankingsEnabled ? ` · ${ordinalSuffix(summary.classPosition)}` : ''
+                            }`
+                          : 'No marks yet'}
                       </p>
                     </div>
                   </div>
                 );
               })}
               {classStudents.length === 0 && (
-                <div className="col-span-2 bg-white border border-[#DDE8E2] rounded-xl p-10 text-center text-[#4F635B]">
-                  No students enrolled in this class yet.
+                <div className="col-span-2 bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-10 text-center text-[#4F635B] dark:text-[#9EB8AA]">
+                  No active students enrolled in this class yet.
                 </div>
               )}
             </div>
@@ -389,14 +475,14 @@ export function TeacherDashboard({
 
           {activeTab === 'attendance' && (
             <div className="space-y-4">
-              <div className="bg-white border border-[#DDE8E2] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <label className="flex items-center gap-3 text-sm font-semibold text-[#0B3D2E]">
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <label className="flex items-center gap-3 text-sm font-semibold text-[#0B3D2E] dark:text-white">
                   <span>Date:</span>
                   <input
                     type="date"
                     value={attendanceDate}
                     onChange={(e) => setAttendanceDate(e.target.value)}
-                    className="h-11 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                    className="h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
                   />
                 </label>
                 <button
@@ -410,7 +496,7 @@ export function TeacherDashboard({
                 </button>
               </div>
 
-              <div className="bg-white border border-[#DDE8E2] rounded-xl divide-y divide-[#E6EFEA]">
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl divide-y divide-[#E6EFEA] dark:divide-[#203D31]">
                 {classStudents.map((s) => {
                   const currentStatus = attendanceDraft[s.id] || 'Present';
                   return (
@@ -419,8 +505,10 @@ export function TeacherDashboard({
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
-                        <p className="font-semibold text-[#0B3D2E]">{s.fullName}</p>
-                        <p className="text-xs font-mono text-[#4F635B]">{s.admissionNumber}</p>
+                        <p className="font-semibold text-[#0B3D2E] dark:text-white">{s.fullName}</p>
+                        <p className="text-xs font-mono text-[#4F635B] dark:text-[#9EB8AA]">
+                          {s.admissionNumber}
+                        </p>
                       </div>
                       <div className="grid grid-cols-3 gap-2 sm:w-auto">
                         {(['Present', 'Absent', 'Late'] as AttendanceStatus[]).map((status) => {
@@ -429,14 +517,14 @@ export function TeacherDashboard({
                             status === 'Present'
                               ? active
                                 ? 'bg-[#0F5132] text-white border-[#0F5132]'
-                                : 'bg-white text-[#0F5132] border-[#C8D8D0]'
+                                : 'bg-white dark:bg-[#0D1E17] text-[#0F5132] dark:text-[#86EFAC] border-[#C8D8D0] dark:border-[#2B4B3E]'
                               : status === 'Absent'
                                 ? active
                                   ? 'bg-red-700 text-white border-red-700'
-                                  : 'bg-white text-red-700 border-[#C8D8D0]'
+                                  : 'bg-white dark:bg-[#0D1E17] text-red-700 dark:text-red-400 border-[#C8D8D0] dark:border-[#2B4B3E]'
                                 : active
                                   ? 'bg-[#C9972C] text-[#06281E] border-[#C9972C]'
-                                  : 'bg-white text-[#996B0C] border-[#C8D8D0]';
+                                  : 'bg-white dark:bg-[#0D1E17] text-[#996B0C] dark:text-[#EBD8A2] border-[#C8D8D0] dark:border-[#2B4B3E]';
                           return (
                             <button
                               key={status}
@@ -460,13 +548,15 @@ export function TeacherDashboard({
 
           {activeTab === 'marks' && (
             <div className="space-y-4">
-              <div className="bg-white border border-[#DDE8E2] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="text-sm font-semibold text-[#0B3D2E]">Subject:</label>
+                  <label className="text-sm font-semibold text-[#0B3D2E] dark:text-white">
+                    Subject:
+                  </label>
                   <select
                     value={selectedSubject}
                     onChange={(e) => setSelectedSubject(e.target.value)}
-                    className="h-11 px-3 rounded-lg border border-[#C8D8D0] bg-white text-sm font-semibold"
+                    className="h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm font-semibold"
                   >
                     {(currentClass?.subjects || []).map((sub) => (
                       <option key={sub} value={sub}>
@@ -474,7 +564,7 @@ export function TeacherDashboard({
                       </option>
                     ))}
                   </select>
-                  <span className="text-xs text-[#4F635B]">
+                  <span className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
                     Formula: Test 1 (20%) + Test 2 (20%) + Exam (60%)
                   </span>
                 </div>
@@ -489,10 +579,10 @@ export function TeacherDashboard({
                 </button>
               </div>
 
-              <div className="bg-white border border-[#DDE8E2] rounded-xl overflow-x-auto">
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[740px]">
                   <thead>
-                    <tr className="bg-[#F2F7F4] border-b border-[#DDE8E2] text-xs font-semibold text-[#4F635B]">
+                    <tr className="bg-[#F2F7F4] dark:bg-[#1A352A] border-b border-[#DDE8E2] dark:border-[#244336] text-xs font-semibold text-[#4F635B] dark:text-[#A9C4B6]">
                       <th className="py-3.5 px-4">Student</th>
                       <th className="py-3.5 px-3 text-center">Test 1</th>
                       <th className="py-3.5 px-3 text-center">Test 2</th>
@@ -502,16 +592,18 @@ export function TeacherDashboard({
                       <th className="py-3.5 px-4">Remark</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6EFEA] text-sm">
+                  <tbody className="divide-y divide-[#E6EFEA] dark:divide-[#203D31] text-sm">
                     {classStudents.map((s) => {
                       const entry = marksDraft[s.id] || { test1: 0, test2: 0, exam: 0, comment: '' };
                       const total = calculateWeightedTotal(entry.test1, entry.test2, entry.exam);
-                      const grade = calculateGrade(total);
+                      const grade = calculateGrade(total, gradingScale);
                       return (
                         <tr key={s.id}>
                           <td className="py-3 px-4">
-                            <p className="font-semibold text-[#0B3D2E]">{s.fullName}</p>
-                            <p className="text-xs font-mono text-[#4F635B]">{s.admissionNumber}</p>
+                            <p className="font-semibold text-[#0B3D2E] dark:text-white">{s.fullName}</p>
+                            <p className="text-xs font-mono text-[#4F635B] dark:text-[#9EB8AA]">
+                              {s.admissionNumber}
+                            </p>
                           </td>
                           {(['test1', 'test2', 'exam'] as const).map((field) => (
                             <td key={field} className="py-3 px-3 text-center">
@@ -529,14 +621,16 @@ export function TeacherDashboard({
                                     },
                                   }))
                                 }
-                                className="w-20 h-10 text-center rounded-lg border border-[#C8D8D0] font-semibold tabular-nums"
+                                className="w-20 h-10 text-center rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] font-semibold tabular-nums"
                               />
                             </td>
                           ))}
-                          <td className="py-3 px-3 text-center font-bold text-[#0B3D2E] tabular-nums">
+                          <td className="py-3 px-3 text-center font-bold text-[#0B3D2E] dark:text-white tabular-nums">
                             {total}%
                           </td>
-                          <td className="py-3 px-3 text-center font-bold text-[#0F5132]">{grade}</td>
+                          <td className="py-3 px-3 text-center font-bold text-[#0F5132] dark:text-[#86EFAC]">
+                            {grade}
+                          </td>
                           <td className="py-3 px-4">
                             <input
                               type="text"
@@ -548,7 +642,7 @@ export function TeacherDashboard({
                                 }))
                               }
                               placeholder="Optional remark"
-                              className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                              className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
                             />
                           </td>
                         </tr>
@@ -572,34 +666,82 @@ export function TeacherDashboard({
                   teacher: summary?.teacherComment || '',
                   head: summary?.headComment || '',
                 };
+                const isPublished = summary?.published !== false;
 
                 return (
-                  <div key={s.id} className="bg-white border border-[#DDE8E2] rounded-xl p-5 space-y-4">
+                  <div
+                    key={s.id}
+                    className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 space-y-4"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <h3 className="text-lg font-bold text-[#0B3D2E]">{s.fullName}</h3>
-                        <p className="text-xs text-[#4F635B] tabular-nums">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-lg font-bold text-[#0B3D2E] dark:text-white">
+                            {s.fullName}
+                          </h3>
+                          {summary && (
+                            <span
+                              className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded ${
+                                isPublished
+                                  ? 'bg-[#E5F1EA] text-[#0F5132]'
+                                  : 'bg-[#FCF8EE] text-[#996B0C]'
+                              }`}
+                            >
+                              {isPublished ? 'Published' : 'Draft / Hidden'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA] tabular-nums">
                           {s.admissionNumber} · Avg: {summary ? `${summary.average}%` : '-'} · Grade:{' '}
-                          {summary?.overallGrade || '-'} · Position:{' '}
-                          {summary ? `${ordinalSuffix(summary.classPosition)} of ${summary.classSize}` : '-'}
+                          {summary?.overallGrade || '-'}
+                          {rankingsEnabled && summary
+                            ? ` · Position: ${ordinalSuffix(summary.classPosition)} of ${summary.classSize}`
+                            : ''}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadReportCardPdf(school, s, summary, stuResults, attStats)
-                        }
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-sm font-semibold rounded-lg cursor-pointer shrink-0"
-                      >
-                        <Download className="w-4 h-4" />
-                        Download Report Card PDF
-                      </button>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        {summary && canApproveReports && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await saveReportComments(
+                                summary,
+                                draft.teacher,
+                                draft.head,
+                                !isPublished,
+                                user.fullName,
+                              );
+                              await loadClassData(selectedClassId);
+                              showToast(
+                                !isPublished
+                                  ? `Published report card for ${s.fullName}.`
+                                  : `Hidden report card for ${s.fullName}.`,
+                              );
+                            }}
+                            className="px-3.5 py-2.5 rounded-lg border border-[#C9972C] text-[#7C5607] dark:text-[#EBD8A2] text-xs font-bold cursor-pointer"
+                          >
+                            {isPublished ? 'Unpublish' : 'Approve & Publish'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadReportCardPdf(school, s, summary, stuResults, attStats)
+                          }
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Download className="w-4 h-4" />
+                          Report Card PDF
+                        </button>
+                      </div>
                     </div>
 
                     {summary && (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <label className="block space-y-1">
-                          <span className="text-xs font-semibold text-[#4F635B]">Teacher Comment</span>
+                          <span className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">
+                            Teacher Comment
+                          </span>
                           <input
                             type="text"
                             value={draft.teacher}
@@ -609,11 +751,13 @@ export function TeacherDashboard({
                                 [s.id]: { ...draft, teacher: e.target.value },
                               }))
                             }
-                            className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                            className="w-full h-10 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
                           />
                         </label>
                         <label className="block space-y-1">
-                          <span className="text-xs font-semibold text-[#4F635B]">Head Comment</span>
+                          <span className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">
+                            Head Comment
+                          </span>
                           <div className="flex gap-2">
                             <input
                               type="text"
@@ -624,7 +768,7 @@ export function TeacherDashboard({
                                   [s.id]: { ...draft, head: e.target.value },
                                 }))
                               }
-                              className="flex-1 h-10 px-3 rounded-lg border border-[#C8D8D0] text-sm"
+                              className="flex-1 h-10 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
                             />
                             <button
                               type="button"
@@ -633,7 +777,7 @@ export function TeacherDashboard({
                                 await loadClassData(selectedClassId);
                                 showToast(`Comments updated for ${s.fullName}.`);
                               }}
-                              className="px-3.5 h-10 rounded-lg border border-[#0F5132] text-[#0F5132] text-xs font-semibold hover:bg-[#E5F1EA] cursor-pointer shrink-0"
+                              className="px-3.5 h-10 rounded-lg border border-[#0F5132] text-[#0F5132] dark:text-[#86EFAC] text-xs font-semibold hover:bg-[#E5F1EA] dark:hover:bg-[#1D3B2F] cursor-pointer shrink-0"
                             >
                               Save
                             </button>
@@ -645,6 +789,29 @@ export function TeacherDashboard({
                 );
               })}
             </div>
+          )}
+
+          {activeTab === 'academics' && !embedded && (
+            <AcademicsExtraPanel
+              user={user}
+              school={school}
+              classes={classes}
+              assignments={assignments}
+              exams={exams}
+              canManage
+              onRefresh={loadBase}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'messages' && !embedded && (
+            <MessagingPanel
+              user={user}
+              messages={messages}
+              students={classStudents}
+              onRefresh={loadBase}
+              onToast={showToast}
+            />
           )}
 
           {activeTab === 'timetable' && (

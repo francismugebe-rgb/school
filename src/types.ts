@@ -1,8 +1,30 @@
-export type UserRole = 'admin' | 'bursar' | 'teacher' | 'parent' | 'student';
+export type UserRole =
+  | 'admin'
+  | 'headmaster'
+  | 'bursar'
+  | 'accountant'
+  | 'secretary'
+  | 'teacher'
+  | 'librarian'
+  | 'parent'
+  | 'student';
+
 export type TermName = 'Term 1' | 'Term 2' | 'Term 3';
-export type PaymentMethod = 'Cash' | 'EcoCash' | 'Bank' | 'Paynow';
+export type PaymentMethod = 'Cash' | 'EcoCash' | 'Innbucks' | 'OneMoney' | 'Bank' | 'Paynow' | 'Card';
 export type AttendanceStatus = 'Present' | 'Absent' | 'Late';
 export type AudienceType = 'all' | 'class' | 'balance';
+export type GradingScaleType = 'olevel' | 'alevel';
+export type StudentStatus = 'active' | 'promoted' | 'transferred' | 'withdrawn' | 'graduated';
+export type EnquiryStatus = 'new' | 'reviewing' | 'waiting_list' | 'approved' | 'rejected' | 'enrolled' | 'reviewed';
+
+export interface FeeBreakdown {
+  tuition: number;
+  levy: number;
+  transport: number;
+  boarding: number;
+  uniform: number;
+  other: number;
+}
 
 export interface SchoolSettings {
   schoolName: string;
@@ -13,10 +35,14 @@ export interface SchoolSettings {
   email: string;
   ecocashNumber: string;
   ecocashMerchant: string;
+  innbucksNumber?: string;
+  onemoneyNumber?: string;
   bankDetails: string;
   currentTerm: TermName;
   academicYear: string;
   headmasterName: string;
+  gradingScale?: GradingScaleType;
+  rankingsEnabled?: boolean;
   welcomeTitle: string;
   welcomeMessage: string;
   aboutText: string;
@@ -36,6 +62,7 @@ export interface UserProfile {
   assignedClassId?: string;
   assignedClassName?: string;
   subject?: string;
+  department?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -46,6 +73,7 @@ export interface SchoolClass {
   level: number;
   stream?: string;
   termFeeUsd: number;
+  feeBreakdown?: FeeBreakdown;
   classTeacherId?: string;
   classTeacherName?: string;
   subjects: string[];
@@ -79,6 +107,14 @@ export interface Student {
   feeCharged: number;
   feePaid: number;
   balance: number;
+  discount?: number;
+  status?: StudentStatus;
+  boardingType?: 'Day' | 'Boarding';
+  house?: string;
+  medicalNotes?: string;
+  emergencyContact?: string;
+  disciplineNotes?: string;
+  photoUrl?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -101,6 +137,28 @@ export interface Payment {
   recordedByUid: string;
   recordedByName: string;
   createdAt?: unknown;
+}
+
+export interface PaymentRequest {
+  id: string;
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  classId: string;
+  className: string;
+  amount: number;
+  method: PaymentMethod;
+  reference: string;
+  payerPhone?: string;
+  term: TermName;
+  academicYear: string;
+  status: 'pending' | 'verified' | 'rejected';
+  notes?: string;
+  submittedByUid: string;
+  submittedByName: string;
+  verifiedByName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface AttendanceRecord {
@@ -152,6 +210,8 @@ export interface ReportSummary {
   classSize: number;
   teacherComment: string;
   headComment: string;
+  published?: boolean;
+  approvedBy?: string;
   updatedAt?: unknown;
 }
 
@@ -177,6 +237,7 @@ export interface Timetable {
 
 export interface Enquiry {
   id: string;
+  referenceNumber?: string;
   type: 'admission' | 'contact';
   fullName: string;
   phone: string;
@@ -184,6 +245,96 @@ export interface Enquiry {
   classApplied?: string;
   studentName?: string;
   message: string;
-  status: 'new' | 'reviewed';
+  status: EnquiryStatus;
+  examScore?: number;
+  adminNotes?: string;
+  createdAt?: unknown;
+}
+
+export interface Assignment {
+  id: string;
+  classId: string;
+  className: string;
+  subject: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  resourceUrl?: string;
+  kind: 'homework' | 'material' | 'lesson_plan';
+  authorUid: string;
+  authorName: string;
+  createdAt?: unknown;
+}
+
+export interface ExamSchedule {
+  id: string;
+  classId: string;
+  className: string;
+  subject: string;
+  title: string;
+  date: string;
+  time: string;
+  venue: string;
+  term: TermName;
+  academicYear: string;
+  createdAt?: unknown;
+}
+
+export interface SchoolEvent {
+  id: string;
+  title: string;
+  description: string;
+  date: string;
+  category: 'academic' | 'sports' | 'meeting' | 'holiday' | 'emergency';
+  location?: string;
+  createdAt?: unknown;
+}
+
+export interface LibraryBook {
+  id: string;
+  title: string;
+  author: string;
+  isbn?: string;
+  category: string;
+  totalCopies: number;
+  availableCopies: number;
+  borrowedByAdmission?: string;
+  borrowedByName?: string;
+  dueDate?: string;
+  updatedAt?: unknown;
+}
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: 'uniform' | 'stationery' | 'equipment' | 'sport' | 'other';
+  quantity: number;
+  unitPriceUsd: number;
+  reorderLevel: number;
+  updatedAt?: unknown;
+}
+
+export interface DirectMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: UserRole;
+  recipientRole: 'staff' | 'parent';
+  studentAdmissionNumber?: string;
+  subject: string;
+  body: string;
+  readByStaff?: boolean;
+  readByParent?: boolean;
+  createdAt?: unknown;
+}
+
+export interface AuditLog {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  details: string;
   createdAt?: unknown;
 }

@@ -11,7 +11,7 @@ import {
 import { SCHOOL_ASSETS } from '../lib/assets';
 import { submitEnquiry } from '../lib/db';
 import { formatUsd } from '../lib/grading';
-import { SchoolClass, SchoolSettings } from '../types';
+import { SchoolClass, SchoolEvent, SchoolSettings } from '../types';
 import { SchoolLogo } from './SchoolLogo';
 
 export type PublicPage = 'home' | 'about' | 'admissions' | 'contact';
@@ -19,6 +19,7 @@ export type PublicPage = 'home' | 'about' | 'admissions' | 'contact';
 interface PublicWebsiteProps {
   school: SchoolSettings;
   classes: SchoolClass[];
+  events?: SchoolEvent[];
   activePage: PublicPage;
   onNavigate: (page: PublicPage) => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
@@ -35,6 +36,7 @@ const DEFAULT_FEE_GUIDE = [
 export function PublicWebsite({
   school,
   classes,
+  events = [],
   activePage,
   onNavigate,
   onOpenAuth,
@@ -78,7 +80,7 @@ export function PublicWebsite({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await submitEnquiry({
+      const referenceNumber = await submitEnquiry({
         type,
         fullName,
         phone,
@@ -89,8 +91,8 @@ export function PublicWebsite({
       });
       setSubmitSuccess(
         type === 'admission'
-          ? 'Thank you. Your enrolment request has been received by our Admissions Office.'
-          : 'Thank you. Your message has been sent to our school office.',
+          ? `Thank you. Your enrolment request has been received. Application Reference: ${referenceNumber}. Please keep this reference for follow-up.`
+          : `Thank you. Your message has been sent to our school office (Ref: ${referenceNumber}).`,
       );
       setFullName('');
       setPhone('');
@@ -355,6 +357,42 @@ export function PublicWebsite({
                 </figure>
               </div>
             </section>
+
+            {events.length > 0 && (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+                <div className="mb-6">
+                  <p className="text-sm font-semibold text-[#996B0C] mb-1">School Calendar</p>
+                  <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-[#0B3D2E]">
+                    Upcoming School Events
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {events.slice(0, 3).map((evt) => (
+                    <div
+                      key={evt.id}
+                      className={`bg-white border rounded-xl p-5 space-y-1.5 ${
+                        evt.category === 'emergency' ? 'border-red-400' : 'border-[#DDE8E2]'
+                      }`}
+                    >
+                      <p
+                        className={`text-xs font-bold uppercase tracking-wider ${
+                          evt.category === 'emergency' ? 'text-red-700' : 'text-[#996B0C]'
+                        }`}
+                      >
+                        {evt.category} · {evt.date}
+                      </p>
+                      <h3 className="text-base font-bold text-[#0B3D2E]">{evt.title}</h3>
+                      {evt.description && (
+                        <p className="text-sm text-[#4F635B] line-clamp-2">{evt.description}</p>
+                      )}
+                      {evt.location && (
+                        <p className="text-xs text-[#6B8077] pt-1">{evt.location}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {/* Contact Details & Enrolment Strip */}
             <section className="bg-white border-y border-[#DDE8E2]">

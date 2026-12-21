@@ -15,9 +15,21 @@ import {
   saveTeacher,
   updateUserProfileByAdmin,
 } from '../lib/db';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/defaults';
+import { BOOTSTRAPPED_ADMIN_EMAIL, ROLE_LABELS } from '../lib/defaults';
 import { auth, createAuthUserAsAdmin } from '../lib/firebase';
 import { SchoolClass, Student, UserProfile, UserRole } from '../types';
+
+const ALL_ROLES: UserRole[] = [
+  'admin',
+  'headmaster',
+  'bursar',
+  'accountant',
+  'secretary',
+  'teacher',
+  'librarian',
+  'parent',
+  'student',
+];
 
 interface AdminUsersPanelProps {
   currentAdminUid: string;
@@ -28,14 +40,6 @@ interface AdminUsersPanelProps {
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }
-
-const ROLE_LABELS: Record<UserRole, string> = {
-  admin: 'Admin',
-  bursar: 'Bursar',
-  teacher: 'Teacher',
-  student: 'Student',
-  parent: 'Parent',
-};
 
 export function AdminUsersPanel({
   currentAdminUid,
@@ -62,6 +66,7 @@ export function AdminUsersPanel({
     childAdmissions: '',
     assignedClassId: '',
     subject: '',
+    department: '',
     addToTeacherDirectory: true,
   });
 
@@ -83,8 +88,12 @@ export function AdminUsersPanel({
   const roleCounts = useMemo(() => {
     const counts: Record<UserRole, number> = {
       admin: 0,
+      headmaster: 0,
       bursar: 0,
+      accountant: 0,
+      secretary: 0,
       teacher: 0,
+      librarian: 0,
       parent: 0,
       student: 0,
     };
@@ -107,6 +116,7 @@ export function AdminUsersPanel({
       childAdmissions: '',
       assignedClassId: classes[0]?.id || '',
       subject: '',
+      department: '',
       addToTeacherDirectory: true,
     });
     setModalOpen(true);
@@ -125,6 +135,7 @@ export function AdminUsersPanel({
       childAdmissions: (u.childAdmissionNumbers || []).join(', '),
       assignedClassId: u.assignedClassId || classes[0]?.id || '',
       subject: u.subject || '',
+      department: u.department || '',
       addToTeacherDirectory: false,
     });
     setModalOpen(true);
@@ -171,6 +182,7 @@ export function AdminUsersPanel({
           assignedClassId: form.role === 'teacher' ? selectedClass?.id || '' : '',
           assignedClassName: form.role === 'teacher' ? selectedClass?.name || '' : '',
           subject: form.role === 'teacher' ? form.subject : '',
+          department: form.department,
         });
         setModalOpen(false);
         await onRefresh();
@@ -188,6 +200,7 @@ export function AdminUsersPanel({
           assignedClassId: form.role === 'teacher' ? selectedClass?.id : undefined,
           assignedClassName: form.role === 'teacher' ? selectedClass?.name : undefined,
           subject: form.role === 'teacher' ? form.subject : undefined,
+          department: form.department || undefined,
         });
 
         if (form.role === 'teacher' && form.addToTeacherDirectory) {
@@ -279,35 +292,37 @@ export function AdminUsersPanel({
       </div>
 
       {/* Role Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        {(['admin', 'bursar', 'teacher', 'student', 'parent'] as UserRole[]).map((r) => (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {ALL_ROLES.map((r) => (
           <button
             key={r}
             type="button"
             onClick={() => setRoleFilter(roleFilter === r ? 'all' : r)}
-            className={`text-left rounded-xl p-4 border transition-colors cursor-pointer ${
+            className={`text-left rounded-xl p-3.5 border transition-colors cursor-pointer ${
               roleFilter === r
                 ? 'bg-[#0F5132] text-white border-[#0F5132]'
-                : 'bg-white text-[#0B3D2E] border-[#DDE8E2] hover:bg-[#F2F7F4]'
+                : 'bg-white dark:bg-[#132920] text-[#0B3D2E] dark:text-white border-[#DDE8E2] dark:border-[#244336] hover:bg-[#F2F7F4] dark:hover:bg-[#183328]'
             }`}
           >
-            <p className={`text-xs font-semibold ${roleFilter === r ? 'text-[#DCE9E2]' : 'text-[#4F635B]'}`}>
+            <p className={`text-xs font-semibold ${roleFilter === r ? 'text-[#DCE9E2]' : 'text-[#4F635B] dark:text-[#9EB8AA]'}`}>
               {ROLE_LABELS[r]}s
             </p>
-            <p className="text-2xl font-bold tabular-nums mt-1">{roleCounts[r]}</p>
+            <p className="text-xl font-bold tabular-nums mt-0.5">{roleCounts[r]}</p>
           </button>
         ))}
       </div>
 
       {/* Filter Bar */}
-      <div className="flex items-center gap-1 p-1 bg-[#EBF3EE] rounded-lg w-fit overflow-x-auto max-w-full">
-        {(['all', 'admin', 'bursar', 'teacher', 'student', 'parent'] as const).map((r) => (
+      <div className="flex items-center gap-1 p-1 bg-[#EBF3EE] dark:bg-[#132920] rounded-lg w-fit overflow-x-auto max-w-full">
+        {(['all', ...ALL_ROLES] as const).map((r) => (
           <button
             key={r}
             type="button"
             onClick={() => setRoleFilter(r)}
             className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-              roleFilter === r ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+              roleFilter === r
+                ? 'bg-white dark:bg-[#1D3B2F] text-[#0B3D2E] dark:text-white shadow-sm'
+                : 'text-[#4F635B] dark:text-[#9EB8AA]'
             }`}
           >
             {r === 'all' ? 'All Users' : ROLE_LABELS[r]}
@@ -368,7 +383,9 @@ export function AdminUsersPanel({
                       {(u.childAdmissionNumbers || []).join(', ') || 'No child linked'}
                     </span>
                   )}
-                  {(u.role === 'admin' || u.role === 'bursar') && <span>School Office</span>}
+                  {['admin', 'headmaster', 'bursar', 'accountant', 'secretary', 'librarian'].includes(u.role) && (
+                    <span>{u.department || 'School Office'}</span>
+                  )}
                 </td>
                 <td className="py-3.5 px-4 text-right">
                   <div className="inline-flex items-center gap-1">
@@ -453,11 +470,11 @@ export function AdminUsersPanel({
                   onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
                   className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] text-sm bg-white"
                 >
-                  <option value="teacher">Teacher</option>
-                  <option value="student">Student</option>
-                  <option value="bursar">Bursar</option>
-                  <option value="parent">Parent</option>
-                  <option value="admin">Admin</option>
+                  {ALL_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>

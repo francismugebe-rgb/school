@@ -14,22 +14,34 @@ import {
 } from 'firebase/firestore';
 import {
   Announcement,
+  Assignment,
   AttendanceRecord,
   AttendanceStatus,
   AudienceType,
+  AuditLog,
+  DirectMessage,
   Enquiry,
+  EnquiryStatus,
+  ExamSchedule,
+  GradingScaleType,
+  InventoryItem,
+  LibraryBook,
   Payment,
   PaymentMethod,
+  PaymentRequest,
   ReportSummary,
   SchoolClass,
+  SchoolEvent,
   SchoolSettings,
   Student,
+  StudentStatus,
   SubjectResult,
   Teacher,
   TermName,
   Timetable,
   UserProfile,
 } from '../types';
+import { DEFAULT_SCHOOL_SETTINGS } from './defaults';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   calculateGrade,
@@ -38,10 +50,48 @@ import {
   getDefaultTeacherComment,
   sanitizeId,
 } from './grading';
-import { DEFAULT_SCHOOL_SETTINGS } from './defaults';
 
 export function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// ─── Audit Trail ────────────────────────────────────────────────────────────
+export async function logAuditEvent(params: {
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+  action: string;
+  target: string;
+  details: string;
+}): Promise<void> {
+  try {
+    const id = makeId('aud');
+    await setDoc(doc(db, 'auditLogs', id), {
+      id,
+      actorUid: params.actor.uid,
+      actorName: params.actor.fullName.slice(0, 120),
+      actorEmail: params.actor.email.slice(0, 160),
+      action: params.action.slice(0, 80),
+      target: params.target.slice(0, 120),
+      details: params.details.slice(0, 600),
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Audit logging should never crash a completed user action
+  }
+}
+
+export async function fetchAuditLogs(): Promise<AuditLog[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'auditLogs'), limit(150)));
+    return snap.docs
+      .map((d) => d.data() as AuditLog)
+      .sort((a, b) => {
+        const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+        const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+        return bt - at;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'auditLogs');
+  }
 }
 
 // ─── School Settings ────────────────────────────────────────────────────────
@@ -68,10 +118,14 @@ export async function saveSchoolSettings(settings: SchoolSettings): Promise<void
       email: settings.email.trim().slice(0, 120),
       ecocashNumber: settings.ecocashNumber.trim().slice(0, 40),
       ecocashMerchant: settings.ecocashMerchant.trim().slice(0, 80),
+      innbucksNumber: (settings.innbucksNumber || '').trim().slice(0, 40),
+      onemoneyNumber: (settings.onemoneyNumber || '').trim().slice(0, 40),
       bankDetails: settings.bankDetails.trim().slice(0, 240),
       currentTerm: settings.currentTerm,
       academicYear: settings.academicYear.trim().slice(0, 10),
       headmasterName: settings.headmasterName.trim().slice(0, 100),
+      gradingScale: settings.gradingScale || 'olevel',
+      rankingsEnabled: settings.rankingsEnabled !== false,
       welcomeTitle: settings.welcomeTitle.trim().slice(0, 160),
       welcomeMessage: settings.welcomeMessage.trim().slice(0, 1200),
       aboutText: settings.aboutText.trim().slice(0, 2000),
@@ -96,7 +150,7 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
 
 export async function fetchAllUsers(): Promise<UserProfile[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(300)));
+    const snap = await getDocs(query(collection(db, 'users'), limit(400)));
     return snap.docs
       .map((d) => d.data() as UserProfile)
       .sort((a, b) => a.role.localeCompare(b.role) || a.fullName.localeCompare(b.fullName));
@@ -105,7 +159,9 @@ export async function fetchAllUsers(): Promise<UserProfile[]> {
   }
 }
 
-export async function createUserProfile(profile: Omit<UserProfile, 'createdAt' | 'updatedAt'>): Promise<void> {
+export async function createUserProfile(
+  profile: Omit<UserProfile, 'createdAt' | 'updatedAt'>,
+): Promise<void> {
   try {
     const payload: Record<string, unknown> = {
       uid: profile.uid,
@@ -126,6 +182,7 @@ export async function createUserProfile(profile: Omit<UserProfile, 'createdAt' |
     if (profile.assignedClassId) payload.assignedClassId = profile.assignedClassId.slice(0, 64);
     if (profile.assignedClassName) payload.assignedClassName = profile.assignedClassName.slice(0, 64);
     if (profile.subject) payload.subject = profile.subject.slice(0, 80);
+    if (profile.department) payload.department = profile.department.slice(0, 80);
     await setDoc(doc(db, 'users', profile.uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `users/${profile.uid}`);
@@ -143,6 +200,7 @@ export async function updateUserProfileByAdmin(
     assignedClassId?: string;
     assignedClassName?: string;
     subject?: string;
+    department?: string;
   },
 ): Promise<void> {
   try {
@@ -158,6 +216,7 @@ export async function updateUserProfileByAdmin(
       assignedClassId: (updates.assignedClassId || '').slice(0, 64),
       assignedClassName: (updates.assignedClassName || '').slice(0, 64),
       subject: (updates.subject || '').slice(0, 80),
+      department: (updates.department || '').slice(0, 80),
       updatedAt: serverTimestamp(),
     };
     await updateDoc(doc(db, 'users', uid), payload);
@@ -211,7 +270,7 @@ export async function fetchClasses(): Promise<SchoolClass[]> {
 export async function saveClass(cls: Omit<SchoolClass, 'updatedAt'>): Promise<void> {
   try {
     const id = sanitizeId(cls.id || cls.name.toLowerCase());
-    await setDoc(doc(db, 'classes', id), {
+    const payload: Record<string, unknown> = {
       id,
       name: cls.name.trim().slice(0, 64),
       level: Math.max(1, Math.min(6, Number(cls.level) || 1)),
@@ -221,7 +280,18 @@ export async function saveClass(cls: Omit<SchoolClass, 'updatedAt'>): Promise<vo
       classTeacherName: (cls.classTeacherName || '').slice(0, 120),
       subjects: cls.subjects.map((s) => s.trim()).filter(Boolean).slice(0, 20),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (cls.feeBreakdown) {
+      payload.feeBreakdown = {
+        tuition: Math.max(0, Number(cls.feeBreakdown.tuition) || 0),
+        levy: Math.max(0, Number(cls.feeBreakdown.levy) || 0),
+        transport: Math.max(0, Number(cls.feeBreakdown.transport) || 0),
+        boarding: Math.max(0, Number(cls.feeBreakdown.boarding) || 0),
+        uniform: Math.max(0, Number(cls.feeBreakdown.uniform) || 0),
+        other: Math.max(0, Number(cls.feeBreakdown.other) || 0),
+      };
+    }
+    await setDoc(doc(db, 'classes', id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'classes');
   }
@@ -294,7 +364,7 @@ export async function deleteTeacher(teacherId: string): Promise<void> {
 // ─── Students ───────────────────────────────────────────────────────────────
 export async function fetchAllStudents(): Promise<Student[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'students'), limit(300)));
+    const snap = await getDocs(query(collection(db, 'students'), limit(400)));
     return snap.docs
       .map((d) => d.data() as Student)
       .sort((a, b) => a.admissionNumber.localeCompare(b.admissionNumber));
@@ -334,6 +404,14 @@ export async function saveStudent(
     parentEmail: string;
     feeCharged: number;
     feePaid?: number;
+    discount?: number;
+    status?: StudentStatus;
+    boardingType?: 'Day' | 'Boarding';
+    house?: string;
+    medicalNotes?: string;
+    emergencyContact?: string;
+    disciplineNotes?: string;
+    photoUrl?: string;
   },
   isNew: boolean,
 ): Promise<string> {
@@ -341,42 +419,41 @@ export async function saveStudent(
     const id = isNew ? makeId('stu') : sanitizeId(data.id!);
     const feeCharged = Math.max(0, Number(data.feeCharged) || 0);
     const feePaid = Math.max(0, Number(data.feePaid) || 0);
-    const balance = feeCharged - feePaid;
+    const discount = Math.max(0, Math.min(feeCharged, Number(data.discount) || 0));
+    const balance = Math.round((feeCharged - discount - feePaid) * 100) / 100;
+
+    const basePayload: Record<string, unknown> = {
+      admissionNumber: sanitizeId(data.admissionNumber.toUpperCase()),
+      fullName: data.fullName.trim().slice(0, 120),
+      classId: sanitizeId(data.classId),
+      className: data.className.trim().slice(0, 64),
+      gender: data.gender,
+      dob: data.dob.trim().slice(0, 20),
+      parentName: data.parentName.trim().slice(0, 120),
+      parentPhone: data.parentPhone.trim().slice(0, 40),
+      parentEmail: data.parentEmail.trim().slice(0, 160),
+      feeCharged,
+      feePaid,
+      discount,
+      balance,
+      status: data.status || 'active',
+      boardingType: data.boardingType || 'Day',
+      house: (data.house || '').trim().slice(0, 64),
+      medicalNotes: (data.medicalNotes || '').trim().slice(0, 400),
+      emergencyContact: (data.emergencyContact || '').trim().slice(0, 120),
+      disciplineNotes: (data.disciplineNotes || '').trim().slice(0, 600),
+      photoUrl: (data.photoUrl || '').trim().slice(0, 300),
+      updatedAt: serverTimestamp(),
+    };
 
     if (isNew) {
       await setDoc(doc(db, 'students', id), {
         id,
-        admissionNumber: sanitizeId(data.admissionNumber.toUpperCase()),
-        fullName: data.fullName.trim().slice(0, 120),
-        classId: sanitizeId(data.classId),
-        className: data.className.trim().slice(0, 64),
-        gender: data.gender,
-        dob: data.dob.trim().slice(0, 20),
-        parentName: data.parentName.trim().slice(0, 120),
-        parentPhone: data.parentPhone.trim().slice(0, 40),
-        parentEmail: data.parentEmail.trim().slice(0, 160),
-        feeCharged,
-        feePaid,
-        balance,
+        ...basePayload,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(doc(db, 'students', id), {
-        admissionNumber: sanitizeId(data.admissionNumber.toUpperCase()),
-        fullName: data.fullName.trim().slice(0, 120),
-        classId: sanitizeId(data.classId),
-        className: data.className.trim().slice(0, 64),
-        gender: data.gender,
-        dob: data.dob.trim().slice(0, 20),
-        parentName: data.parentName.trim().slice(0, 120),
-        parentPhone: data.parentPhone.trim().slice(0, 40),
-        parentEmail: data.parentEmail.trim().slice(0, 160),
-        feeCharged,
-        feePaid,
-        balance,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'students', id), basePayload);
     }
     return id;
   } catch (error) {
@@ -392,15 +469,20 @@ export async function deleteStudent(studentId: string): Promise<void> {
   }
 }
 
-export async function syncClassFeeToStudents(classId: string, newFeeUsd: number, students: Student[]): Promise<void> {
-  const target = students.filter((s) => s.classId === classId);
+export async function syncClassFeeToStudents(
+  classId: string,
+  newFeeUsd: number,
+  students: Student[],
+): Promise<void> {
+  const target = students.filter((s) => s.classId === classId && (s.status || 'active') === 'active');
   if (target.length === 0) return;
   try {
     const batch = writeBatch(db);
     target.forEach((s) => {
+      const discount = Math.max(0, Number(s.discount) || 0);
       batch.update(doc(db, 'students', s.id), {
         feeCharged: newFeeUsd,
-        balance: newFeeUsd - s.feePaid,
+        balance: Math.round((newFeeUsd - discount - s.feePaid) * 100) / 100,
         updatedAt: serverTimestamp(),
       });
     });
@@ -410,10 +492,50 @@ export async function syncClassFeeToStudents(classId: string, newFeeUsd: number,
   }
 }
 
-// ─── Payments ───────────────────────────────────────────────────────────────
+export async function promoteStudentsBatch(params: {
+  studentIds: string[];
+  students: Student[];
+  targetClass: SchoolClass;
+  resetFeesForNewYear: boolean;
+  actor: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+}): Promise<void> {
+  const targets = params.students.filter((s) => params.studentIds.includes(s.id));
+  if (targets.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    targets.forEach((s) => {
+      const nextCharged = params.resetFeesForNewYear
+        ? params.targetClass.termFeeUsd
+        : s.feeCharged;
+      const nextPaid = params.resetFeesForNewYear ? 0 : s.feePaid;
+      const discount = params.resetFeesForNewYear ? 0 : Math.max(0, Number(s.discount) || 0);
+      batch.update(doc(db, 'students', s.id), {
+        classId: params.targetClass.id,
+        className: params.targetClass.name,
+        status: 'active',
+        feeCharged: nextCharged,
+        feePaid: nextPaid,
+        discount,
+        balance: Math.round((nextCharged - discount - nextPaid) * 100) / 100,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+    await logAuditEvent({
+      actor: params.actor,
+      action: 'PROMOTE_STUDENTS',
+      target: params.targetClass.name,
+      details: `Promoted ${targets.length} students to ${params.targetClass.name}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'students');
+  }
+}
+
+// ─── Payments & Pending Payment Requests ────────────────────────────────────
 export async function fetchAllPayments(): Promise<Payment[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'payments'), limit(300)));
+    const snap = await getDocs(query(collection(db, 'payments'), limit(400)));
     return snap.docs
       .map((d) => d.data() as Payment)
       .sort((a, b) => (a.date < b.date ? 1 : b.receiptNumber.localeCompare(a.receiptNumber)));
@@ -450,13 +572,26 @@ export async function recordFeePayment(params: {
   recordedByUid: string;
   recordedByName: string;
   existingCount: number;
+  actorEmail?: string;
 }): Promise<Payment> {
-  const { student, amount, date, method, reference, term, academicYear, recordedByUid, recordedByName, existingCount } = params;
+  const {
+    student,
+    amount,
+    date,
+    method,
+    reference,
+    term,
+    academicYear,
+    recordedByUid,
+    recordedByName,
+    existingCount,
+  } = params;
   const cleanAmount = Math.max(0.01, Math.round(amount * 100) / 100);
+  const discount = Math.max(0, Number(student.discount) || 0);
   const newPaid = Math.round((student.feePaid + cleanAmount) * 100) / 100;
-  const newBalance = Math.round((student.feeCharged - newPaid) * 100) / 100;
+  const newBalance = Math.round((student.feeCharged - discount - newPaid) * 100) / 100;
   const payId = makeId('pay');
-  const receiptNumber = `RCT-${academicYear}-${String(existingCount + 1).padStart(3, '0')}`;
+  const receiptNumber = `RCT-${academicYear}-${String(existingCount + 1).padStart(4, '0')}`;
 
   try {
     const batch = writeBatch(db);
@@ -482,14 +617,155 @@ export async function recordFeePayment(params: {
     batch.set(doc(db, 'payments', payId), paymentDoc);
     batch.update(doc(db, 'students', student.id), {
       feeCharged: student.feeCharged,
+      discount,
       feePaid: newPaid,
       balance: newBalance,
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+    await logAuditEvent({
+      actor: { uid: recordedByUid, fullName: recordedByName, email: params.actorEmail || 'staff@school' },
+      action: 'RECORD_PAYMENT',
+      target: `${student.admissionNumber} (${receiptNumber})`,
+      details: `${method} payment of $${cleanAmount.toFixed(2)} recorded. Balance after: $${newBalance.toFixed(2)}.`,
+    });
     return paymentDoc as unknown as Payment;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'payments');
+  }
+}
+
+export async function fetchAllPaymentRequests(): Promise<PaymentRequest[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'paymentRequests'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as PaymentRequest)
+      .sort((a, b) => {
+        const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+        const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+        return bt - at;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'paymentRequests');
+  }
+}
+
+export async function fetchPaymentRequestsByAdmissions(
+  admissionNumbers: string[],
+): Promise<PaymentRequest[]> {
+  const out: PaymentRequest[] = [];
+  for (const adm of admissionNumbers) {
+    const clean = adm.trim().toUpperCase();
+    if (!clean) continue;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'paymentRequests'), where('admissionNumber', '==', clean), limit(50)),
+      );
+      snap.docs.forEach((d) => out.push(d.data() as PaymentRequest));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'paymentRequests');
+    }
+  }
+  return out.sort((a, b) => {
+    const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+    const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+    return bt - at;
+  });
+}
+
+export async function submitPaymentRequest(params: {
+  student: Student;
+  amount: number;
+  method: PaymentMethod;
+  reference: string;
+  payerPhone?: string;
+  term: TermName;
+  academicYear: string;
+  submittedBy: Pick<UserProfile, 'uid' | 'fullName'>;
+}): Promise<void> {
+  const id = makeId('prq');
+  try {
+    await setDoc(doc(db, 'paymentRequests', id), {
+      id,
+      studentId: params.student.id,
+      admissionNumber: params.student.admissionNumber,
+      studentName: params.student.fullName,
+      classId: params.student.classId,
+      className: params.student.className,
+      amount: Math.max(0.01, Math.round(params.amount * 100) / 100),
+      method: params.method,
+      reference: params.reference.trim().slice(0, 80),
+      payerPhone: (params.payerPhone || '').trim().slice(0, 40),
+      term: params.term,
+      academicYear: params.academicYear,
+      status: 'pending',
+      submittedByUid: params.submittedBy.uid,
+      submittedByName: params.submittedBy.fullName.slice(0, 120),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'paymentRequests');
+  }
+}
+
+export async function verifyPaymentRequest(params: {
+  request: PaymentRequest;
+  student: Student;
+  existingPayments: Payment[];
+  verifier: Pick<UserProfile, 'uid' | 'fullName' | 'email'>;
+}): Promise<Payment> {
+  const { request, student, existingPayments, verifier } = params;
+  const cleanRef = request.reference.trim().toLowerCase();
+  if (
+    cleanRef &&
+    existingPayments.some((p) => (p.reference || '').trim().toLowerCase() === cleanRef)
+  ) {
+    throw new Error(`Duplicate reference "${request.reference}" already exists in the ledger.`);
+  }
+
+  const payment = await recordFeePayment({
+    student,
+    amount: request.amount,
+    date: new Date().toISOString().slice(0, 10),
+    method: request.method,
+    reference: request.reference,
+    term: request.term,
+    academicYear: request.academicYear,
+    recordedByUid: verifier.uid,
+    recordedByName: verifier.fullName,
+    existingCount: existingPayments.length,
+    actorEmail: verifier.email,
+  });
+
+  await updateDoc(doc(db, 'paymentRequests', request.id), {
+    status: 'verified',
+    verifiedByName: verifier.fullName.slice(0, 120),
+    updatedAt: serverTimestamp(),
+  });
+  return payment;
+}
+
+export async function rejectPaymentRequest(
+  reqId: string,
+  reason: string,
+  verifier: Pick<UserProfile, 'uid' | 'fullName' | 'email'>,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'paymentRequests', reqId), {
+      status: 'rejected',
+      notes: reason.trim().slice(0, 300),
+      verifiedByName: verifier.fullName.slice(0, 120),
+      updatedAt: serverTimestamp(),
+    });
+    await logAuditEvent({
+      actor: verifier,
+      action: 'REJECT_PAYMENT_REQUEST',
+      target: reqId,
+      details: reason.trim() || 'Rejected by finance office.',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `paymentRequests/${reqId}`);
   }
 }
 
@@ -505,7 +781,9 @@ export async function fetchAttendanceByClass(classId: string): Promise<Attendanc
   }
 }
 
-export async function fetchAttendanceByAdmissions(admissionNumbers: string[]): Promise<AttendanceRecord[]> {
+export async function fetchAttendanceByAdmissions(
+  admissionNumbers: string[],
+): Promise<AttendanceRecord[]> {
   const out: AttendanceRecord[] = [];
   for (const adm of admissionNumbers) {
     const clean = adm.trim().toUpperCase();
@@ -606,7 +884,9 @@ export async function fetchReportSummariesByClass(classId: string): Promise<Repo
   }
 }
 
-export async function fetchReportSummariesByAdmissions(admissionNumbers: string[]): Promise<ReportSummary[]> {
+export async function fetchReportSummariesByAdmissions(
+  admissionNumbers: string[],
+): Promise<ReportSummary[]> {
   const out: ReportSummary[] = [];
   for (const adm of admissionNumbers) {
     const clean = adm.trim().toUpperCase();
@@ -635,6 +915,7 @@ export async function saveSubjectMarksAndRecalculate(params: {
   existingSummaries: ReportSummary[];
   recordedByUid: string;
   recordedByName: string;
+  gradingScale?: GradingScaleType;
 }): Promise<void> {
   const {
     classId,
@@ -648,6 +929,7 @@ export async function saveSubjectMarksAndRecalculate(params: {
     existingSummaries,
     recordedByUid,
     recordedByName,
+    gradingScale = 'olevel',
   } = params;
 
   try {
@@ -659,7 +941,7 @@ export async function saveSubjectMarksAndRecalculate(params: {
 
     marks.forEach(({ student, test1, test2, exam, comment }) => {
       const total = calculateWeightedTotal(test1, test2, exam);
-      const grade = calculateGrade(total);
+      const grade = calculateGrade(total, gradingScale);
       const resId = sanitizeId(`${student.id}_${term}_${academicYear}_${subject}`);
       const docData = {
         id: resId,
@@ -685,7 +967,6 @@ export async function saveSubjectMarksAndRecalculate(params: {
       updatedMap.set(resId, docData as unknown as SubjectResult);
     });
 
-    // Recompute class averages & positions
     const allResultsForTerm = Array.from(updatedMap.values());
     const studentAverages = classStudents.map((stu) => {
       const mine = allResultsForTerm.filter((r) => r.studentId === stu.id);
@@ -699,7 +980,7 @@ export async function saveSubjectMarksAndRecalculate(params: {
     ranked.forEach((item, idx) => {
       const summaryId = sanitizeId(`${item.stu.id}_${term}_${academicYear}`);
       const prev = existingById.get(summaryId);
-      const overallGrade = calculateGrade(item.avg);
+      const overallGrade = calculateGrade(item.avg, gradingScale);
       batch.set(doc(db, 'reportSummaries', summaryId), {
         id: summaryId,
         studentId: item.stu.id,
@@ -713,6 +994,8 @@ export async function saveSubjectMarksAndRecalculate(params: {
         classSize: Math.max(1, ranked.length),
         teacherComment: prev?.teacherComment || getDefaultTeacherComment(item.avg),
         headComment: prev?.headComment || getDefaultHeadComment(item.avg),
+        published: prev?.published ?? true,
+        approvedBy: prev?.approvedBy || '',
         updatedAt: serverTimestamp(),
       });
     });
@@ -723,15 +1006,45 @@ export async function saveSubjectMarksAndRecalculate(params: {
   }
 }
 
-export async function saveReportComments(summary: ReportSummary, teacherComment: string, headComment: string): Promise<void> {
+export async function saveReportComments(
+  summary: ReportSummary,
+  teacherComment: string,
+  headComment: string,
+  published?: boolean,
+  approvedBy?: string,
+): Promise<void> {
   try {
-    await updateDoc(doc(db, 'reportSummaries', summary.id), {
+    const payload: Record<string, unknown> = {
       teacherComment: teacherComment.trim().slice(0, 400),
       headComment: headComment.trim().slice(0, 400),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof published === 'boolean') payload.published = published;
+    if (typeof approvedBy === 'string') payload.approvedBy = approvedBy.slice(0, 120);
+    await updateDoc(doc(db, 'reportSummaries', summary.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `reportSummaries/${summary.id}`);
+  }
+}
+
+export async function publishAllClassReports(
+  summaries: ReportSummary[],
+  approverName: string,
+  published: boolean,
+): Promise<void> {
+  if (summaries.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    summaries.forEach((s) => {
+      batch.update(doc(db, 'reportSummaries', s.id), {
+        published,
+        approvedBy: approverName.slice(0, 120),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'reportSummaries');
   }
 }
 
@@ -811,7 +1124,7 @@ export async function deleteAnnouncement(id: string): Promise<void> {
 // ─── Timetables ─────────────────────────────────────────────────────────────
 export async function fetchTimetables(): Promise<Timetable[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'timetables'), limit(30)));
+    const snap = await getDocs(query(collection(db, 'timetables'), limit(40)));
     return snap.docs.map((d) => d.data() as Timetable);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'timetables');
@@ -832,7 +1145,7 @@ export async function saveTimetable(tt: Omit<Timetable, 'updatedAt'>): Promise<v
   }
 }
 
-// ─── Public Enquiries ───────────────────────────────────────────────────────
+// ─── Public Enquiries & Admissions ──────────────────────────────────────────
 export async function submitEnquiry(params: {
   type: 'admission' | 'contact';
   fullName: string;
@@ -841,11 +1154,16 @@ export async function submitEnquiry(params: {
   classApplied?: string;
   studentName?: string;
   message: string;
-}): Promise<void> {
+}): Promise<string> {
   try {
     const id = makeId('enq');
+    const referenceNumber = `APP-${new Date().getFullYear()}-${Math.random()
+      .toString(36)
+      .slice(2, 7)
+      .toUpperCase()}`;
     await setDoc(doc(db, 'enquiries', id), {
       id,
+      referenceNumber,
       type: params.type,
       fullName: params.fullName.trim().slice(0, 120),
       phone: params.phone.trim().slice(0, 40),
@@ -856,6 +1174,7 @@ export async function submitEnquiry(params: {
       status: 'new',
       createdAt: serverTimestamp(),
     });
+    return referenceNumber;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'enquiries');
   }
@@ -863,7 +1182,7 @@ export async function submitEnquiry(params: {
 
 export async function fetchEnquiries(): Promise<Enquiry[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'enquiries'), limit(100)));
+    const snap = await getDocs(query(collection(db, 'enquiries'), limit(150)));
     return snap.docs
       .map((d) => d.data() as Enquiry)
       .sort((a, b) => {
@@ -877,9 +1196,349 @@ export async function fetchEnquiries(): Promise<Enquiry[]> {
 }
 
 export async function markEnquiryReviewed(id: string): Promise<void> {
+  await updateEnquiryStatus(id, 'reviewed');
+}
+
+export async function updateEnquiryStatus(
+  id: string,
+  status: EnquiryStatus,
+  examScore?: number,
+  adminNotes?: string,
+): Promise<void> {
   try {
-    await updateDoc(doc(db, 'enquiries', id), { status: 'reviewed' });
+    const payload: Record<string, unknown> = { status };
+    if (typeof examScore === 'number' && Number.isFinite(examScore)) {
+      payload.examScore = Math.max(0, Math.min(100, examScore));
+    }
+    if (typeof adminNotes === 'string') {
+      payload.adminNotes = adminNotes.trim().slice(0, 500);
+    }
+    await updateDoc(doc(db, 'enquiries', id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `enquiries/${id}`);
   }
+}
+
+// ─── Assignments / Homework / Lesson Plans ──────────────────────────────────
+export async function fetchAssignments(): Promise<Assignment[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'assignments'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as Assignment)
+      .sort((a, b) => (a.dueDate < b.dueDate ? 1 : -1));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'assignments');
+  }
+}
+
+export async function saveAssignment(
+  item: Omit<Assignment, 'id' | 'createdAt'>,
+): Promise<void> {
+  try {
+    const id = makeId('asg');
+    await setDoc(doc(db, 'assignments', id), {
+      id,
+      classId: item.classId,
+      className: item.className,
+      subject: item.subject.trim().slice(0, 80),
+      title: item.title.trim().slice(0, 140),
+      description: item.description.trim().slice(0, 1500),
+      dueDate: (item.dueDate || '').slice(0, 20),
+      resourceUrl: (item.resourceUrl || '').trim().slice(0, 400),
+      kind: item.kind,
+      authorUid: item.authorUid,
+      authorName: item.authorName.slice(0, 120),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'assignments');
+  }
+}
+
+export async function deleteAssignment(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'assignments', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `assignments/${id}`);
+  }
+}
+
+// ─── Exam Schedules ─────────────────────────────────────────────────────────
+export async function fetchExams(): Promise<ExamSchedule[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'exams'), limit(150)));
+    return snap.docs
+      .map((d) => d.data() as ExamSchedule)
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'exams');
+  }
+}
+
+export async function saveExam(item: Omit<ExamSchedule, 'id' | 'createdAt'>): Promise<void> {
+  try {
+    const id = makeId('exm');
+    await setDoc(doc(db, 'exams', id), {
+      id,
+      classId: item.classId,
+      className: item.className,
+      subject: item.subject.trim().slice(0, 80),
+      title: item.title.trim().slice(0, 140),
+      date: item.date.slice(0, 20),
+      time: item.time.trim().slice(0, 40),
+      venue: item.venue.trim().slice(0, 80),
+      term: item.term,
+      academicYear: item.academicYear.slice(0, 10),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'exams');
+  }
+}
+
+export async function deleteExam(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'exams', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `exams/${id}`);
+  }
+}
+
+// ─── School Events / Calendar ───────────────────────────────────────────────
+export async function fetchEvents(): Promise<SchoolEvent[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'events'), limit(100)));
+    return snap.docs
+      .map((d) => d.data() as SchoolEvent)
+      .sort((a, b) => (a.date < b.date ? -1 : 1));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveEvent(item: Omit<SchoolEvent, 'id' | 'createdAt'>): Promise<void> {
+  try {
+    const id = makeId('evt');
+    await setDoc(doc(db, 'events', id), {
+      id,
+      title: item.title.trim().slice(0, 140),
+      description: item.description.trim().slice(0, 1000),
+      date: item.date.slice(0, 20),
+      category: item.category,
+      location: (item.location || '').trim().slice(0, 120),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'events');
+  }
+}
+
+export async function deleteEvent(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'events', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `events/${id}`);
+  }
+}
+
+// ─── Library Management ─────────────────────────────────────────────────────
+export async function fetchLibraryBooks(): Promise<LibraryBook[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'libraryBooks'), limit(250)));
+    return snap.docs
+      .map((d) => d.data() as LibraryBook)
+      .sort((a, b) => a.title.localeCompare(b.title));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'libraryBooks');
+  }
+}
+
+export async function saveLibraryBook(
+  book: Omit<LibraryBook, 'updatedAt'>,
+  isNew: boolean,
+): Promise<void> {
+  try {
+    const id = isNew ? makeId('bk') : sanitizeId(book.id);
+    await setDoc(doc(db, 'libraryBooks', id), {
+      id,
+      title: book.title.trim().slice(0, 160),
+      author: book.author.trim().slice(0, 120),
+      isbn: (book.isbn || '').trim().slice(0, 40),
+      category: book.category.trim().slice(0, 64),
+      totalCopies: Math.max(0, Number(book.totalCopies) || 0),
+      availableCopies: Math.max(0, Math.min(Number(book.totalCopies) || 0, Number(book.availableCopies) || 0)),
+      borrowedByAdmission: (book.borrowedByAdmission || '').trim().toUpperCase().slice(0, 40),
+      borrowedByName: (book.borrowedByName || '').trim().slice(0, 120),
+      dueDate: (book.dueDate || '').trim().slice(0, 20),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'libraryBooks');
+  }
+}
+
+export async function deleteLibraryBook(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'libraryBooks', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `libraryBooks/${id}`);
+  }
+}
+
+// ─── Inventory, Uniforms & Stationery ───────────────────────────────────────
+export async function fetchInventoryItems(): Promise<InventoryItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'inventoryItems'), limit(200)));
+    return snap.docs
+      .map((d) => d.data() as InventoryItem)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'inventoryItems');
+  }
+}
+
+export async function saveInventoryItem(
+  item: Omit<InventoryItem, 'updatedAt'>,
+  isNew: boolean,
+): Promise<void> {
+  try {
+    const id = isNew ? makeId('inv') : sanitizeId(item.id);
+    await setDoc(doc(db, 'inventoryItems', id), {
+      id,
+      name: item.name.trim().slice(0, 120),
+      category: item.category,
+      quantity: Math.max(0, Number(item.quantity) || 0),
+      unitPriceUsd: Math.max(0, Number(item.unitPriceUsd) || 0),
+      reorderLevel: Math.max(0, Number(item.reorderLevel) || 0),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'inventoryItems');
+  }
+}
+
+export async function deleteInventoryItem(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'inventoryItems', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `inventoryItems/${id}`);
+  }
+}
+
+// ─── Parent ↔ Staff Direct Messaging ────────────────────────────────────────
+export async function fetchMessagesForStaff(): Promise<DirectMessage[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'messages'), limit(150)));
+    return snap.docs
+      .map((d) => d.data() as DirectMessage)
+      .sort((a, b) => {
+        const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+        const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+        return bt - at;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'messages');
+  }
+}
+
+export async function fetchMessagesForParent(
+  uid: string,
+  admissionNumbers: string[],
+): Promise<DirectMessage[]> {
+  const seen = new Map<string, DirectMessage>();
+  try {
+    const mineSnap = await getDocs(
+      query(collection(db, 'messages'), where('senderUid', '==', uid), limit(80)),
+    );
+    mineSnap.docs.forEach((d) => seen.set(d.id, d.data() as DirectMessage));
+
+    for (const adm of admissionNumbers) {
+      const clean = adm.trim().toUpperCase();
+      if (!clean) continue;
+      const snap = await getDocs(
+        query(collection(db, 'messages'), where('studentAdmissionNumber', '==', clean), limit(80)),
+      );
+      snap.docs.forEach((d) => seen.set(d.id, d.data() as DirectMessage));
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'messages');
+  }
+  return Array.from(seen.values()).sort((a, b) => {
+    const at = (a.createdAt as { seconds?: number })?.seconds || 0;
+    const bt = (b.createdAt as { seconds?: number })?.seconds || 0;
+    return bt - at;
+  });
+}
+
+export async function sendDirectMessage(
+  msg: Omit<DirectMessage, 'id' | 'createdAt'>,
+): Promise<void> {
+  try {
+    const id = makeId('msg');
+    await setDoc(doc(db, 'messages', id), {
+      id,
+      senderUid: msg.senderUid,
+      senderName: msg.senderName.slice(0, 120),
+      senderRole: msg.senderRole,
+      recipientRole: msg.recipientRole,
+      studentAdmissionNumber: (msg.studentAdmissionNumber || '').trim().toUpperCase().slice(0, 40),
+      subject: msg.subject.trim().slice(0, 140),
+      body: msg.body.trim().slice(0, 1500),
+      readByStaff: msg.senderRole !== 'parent',
+      readByParent: msg.senderRole === 'parent',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'messages');
+  }
+}
+
+export async function markMessageRead(id: string, by: 'staff' | 'parent'): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'messages', id),
+      by === 'staff' ? { readByStaff: true } : { readByParent: true },
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `messages/${id}`);
+  }
+}
+
+// ─── Full School JSON Backup Export ─────────────────────────────────────────
+export async function exportSchoolBackupSnapshot(schoolName: string): Promise<void> {
+  const [settings, classes, teachers, students, payments, enquiries, events, libraryBooks, inventoryItems] =
+    await Promise.all([
+      fetchSchoolSettings(),
+      fetchClasses(),
+      fetchTeachers(),
+      fetchAllStudents(),
+      fetchAllPayments(),
+      fetchEnquiries(),
+      fetchEvents(),
+      fetchLibraryBooks(),
+      fetchInventoryItems(),
+    ]);
+
+  const snapshot = {
+    exportedAt: new Date().toISOString(),
+    schoolName,
+    settings,
+    classes,
+    teachers,
+    students,
+    payments,
+    enquiries,
+    events,
+    libraryBooks,
+    inventoryItems,
+  };
+
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName = schoolName.replace(/[^a-zA-Z0-9]+/g, '_');
+  link.href = url;
+  link.download = `${safeName}_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
 }

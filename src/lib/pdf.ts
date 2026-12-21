@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  Enquiry,
   Payment,
   ReportSummary,
   SchoolSettings,
@@ -302,7 +303,9 @@ export async function downloadReportCardPdf(
 
   doc.text(`Term: ${school.currentTerm} ${school.academicYear}`, 95, y + 16);
   doc.text(
-    `Class Position: ${summary ? `${ordinalSuffix(summary.classPosition)} of ${summary.classSize}` : '-'}`,
+    school.rankingsEnabled === false
+      ? `Overall Grade: ${summary?.overallGrade || '-'}`
+      : `Class Position: ${summary ? `${ordinalSuffix(summary.classPosition)} of ${summary.classSize}` : '-'}`,
     95,
     y + 22,
   );
@@ -420,7 +423,9 @@ export async function downloadReportCardPdf(
   // Grading key
   doc.setFontSize(7.5);
   doc.text(
-    'Grading Key: A (75–100% Distinction)  ·  B (65–74% Merit)  ·  C (50–64% Credit)  ·  D (40–49% Pass)  ·  E (30–39% Weak)  ·  U (<30%)',
+    school.gradingScale === 'alevel'
+      ? 'A-Level Grading Key: A (75–100%)  ·  B (65–74%)  ·  C (55–64%)  ·  D (45–54%)  ·  E (38–44%)  ·  O (30–37%)  ·  F (<30%)'
+      : 'O-Level Grading Key: A (75–100% Distinction)  ·  B (65–74% Merit)  ·  C (50–64% Credit)  ·  D (40–49% Pass)  ·  E (30–39% Weak)  ·  U (<30%)',
     pageWidth / 2,
     285,
     { align: 'center' },
@@ -428,3 +433,198 @@ export async function downloadReportCardPdf(
 
   doc.save(`Report_Card_${student.admissionNumber}_${school.currentTerm.replace(/\s+/g, '')}.pdf`);
 }
+
+export async function downloadStudentIdCardPdf(
+  school: SchoolSettings,
+  student: Student,
+): Promise<void> {
+  const doc = new jsPDF({ unit: 'mm', format: [85.6, 54], orientation: 'landscape' });
+  const w = 85.6;
+  const h = 54;
+
+  // Card background & header
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, w, h, 'F');
+  doc.setFillColor(...CREST_GREEN);
+  doc.rect(0, 0, w, 14, 'F');
+  doc.setFillColor(...ACCENT_GOLD);
+  doc.rect(0, 14, w, 1.4, 'F');
+
+  const logoData = await loadImageAsDataUrl(school.logoUrl);
+  if (logoData) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(3.5, 2.2, 9.5, 9.5, 1.2, 1.2, 'F');
+    doc.addImage(logoData, 'JPEG', 4, 2.7, 8.5, 8.5);
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.text(school.schoolName.toUpperCase(), logoData ? 15 : 4, 6.8);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.4);
+  doc.setTextColor(235, 216, 162);
+  doc.text(`OFFICIAL STUDENT ID CARD · ${school.academicYear}`, logoData ? 15 : 4, 10.6);
+
+  // Photo box
+  doc.setDrawColor(...ACCENT_GOLD);
+  doc.setLineWidth(0.4);
+  doc.setFillColor(...LIGHT_SAGE);
+  doc.roundedRect(4.5, 18.5, 19, 23, 1.5, 1.5, 'FD');
+  const initials = student.fullName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0] || '')
+    .join('')
+    .toUpperCase();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...CREST_GREEN);
+  doc.text(initials || 'ST', 14, 31.8, { align: 'center' });
+
+  // Student info
+  doc.setTextColor(...CREST_GREEN);
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(student.fullName.slice(0, 26), 27, 22.5);
+
+  doc.setFontSize(6.8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...INK_DARK);
+  doc.text(`Admission No: ${student.admissionNumber}`, 27, 27.5);
+  doc.text(`Class: ${student.className}  ·  ${student.boardingType || 'Day'}`, 27, 32);
+  doc.text(`DOB: ${student.dob}  ·  ${student.gender}`, 27, 36.5);
+  if (student.house) doc.text(`House: ${student.house}`, 27, 41);
+
+  // Footer strip
+  doc.setFillColor(...LIGHT_SAGE);
+  doc.rect(0, 45.5, w, 8.5, 'F');
+  doc.setFontSize(5.4);
+  doc.setTextColor(...INK_MUTED);
+  doc.text(`Emergency: ${student.emergencyContact || student.parentPhone || school.phone}`, 4.5, 50.8);
+  doc.text(school.phone, w - 4.5, 50.8, { align: 'right' });
+
+  doc.save(`ID_Card_${student.admissionNumber}.pdf`);
+}
+
+export async function downloadAdmissionLetterPdf(
+  school: SchoolSettings,
+  enquiry: Enquiry,
+): Promise<void> {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  let y = await drawLetterhead(doc, school, 'PROVISIONAL OFFER OF ADMISSION');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...INK_DARK);
+  doc.text(`Date: ${new Date().toISOString().slice(0, 10)}`, 14, y);
+  doc.text(`Reference: ${enquiry.referenceNumber || enquiry.id}`, pageWidth - 14, y, {
+    align: 'right',
+  });
+  y += 12;
+
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Dear ${enquiry.fullName},`, 14, y);
+  y += 9;
+
+  doc.setFont('helvetica', 'normal');
+  const body = [
+    `We are pleased to inform you that the application for ${enquiry.studentName || enquiry.fullName} to join ${school.schoolName} in ${enquiry.classApplied || 'the requested class'} for the ${school.academicYear} academic year has been APPROVED.`,
+    `To secure this place, please visit our Admissions Office in ${school.city} with the certified birth certificate, latest school report, two passport-size photographs, and proof of deposit payment.`,
+    `Fee payments may be made via EcoCash (${school.ecocashNumber} - ${school.ecocashMerchant}) or Bank Transfer (${school.bankDetails}).`,
+    `We look forward to welcoming you into the ${school.schoolName} community where we uphold "${school.motto}".`,
+  ];
+
+  for (const para of body) {
+    const lines = doc.splitTextToSize(para, pageWidth - 28);
+    doc.text(lines, 14, y);
+    y += lines.length * 6 + 6;
+  }
+
+  y += 10;
+  doc.setDrawColor(140, 155, 148);
+  doc.line(14, y, 78, y);
+  doc.setFont('helvetica', 'bold');
+  doc.text(school.headmasterName || 'Headmaster', 14, y + 6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(...INK_MUTED);
+  doc.text(`${school.schoolName} · ${school.city}`, 14, y + 11);
+
+  doc.save(`Admission_Letter_${enquiry.referenceNumber || enquiry.id}.pdf`);
+}
+
+export async function downloadCertificatePdf(
+  school: SchoolSettings,
+  student: Student,
+  title = 'CERTIFICATE OF ACHIEVEMENT',
+  subtitle = 'For commendable academic dedication, character, and school spirit',
+): Promise<void> {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+
+  // Elegant double green/gold border
+  doc.setDrawColor(...CREST_GREEN);
+  doc.setLineWidth(4);
+  doc.rect(10, 10, w - 20, h - 20);
+  doc.setDrawColor(...ACCENT_GOLD);
+  doc.setLineWidth(1.2);
+  doc.rect(15, 15, w - 30, h - 30);
+
+  const logoData = await loadImageAsDataUrl(school.logoUrl);
+  if (logoData) {
+    doc.addImage(logoData, 'JPEG', w / 2 - 14, 24, 28, 28);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.setTextColor(...CREST_GREEN);
+  doc.text(school.schoolName.toUpperCase(), w / 2, 64, { align: 'center' });
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(10.5);
+  doc.setTextColor(124, 86, 7);
+  doc.text(`"${school.motto}" · ${school.city}`, w / 2, 71, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(26);
+  doc.setTextColor(...CREST_GREEN);
+  doc.text(title, w / 2, 92, { align: 'center' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(12);
+  doc.setTextColor(...INK_MUTED);
+  doc.text('This certificate is proudly awarded to', w / 2, 108, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(28);
+  doc.setTextColor(...INK_DARK);
+  doc.text(student.fullName, w / 2, 124, { align: 'center' });
+
+  doc.setDrawColor(...ACCENT_GOLD);
+  doc.setLineWidth(0.7);
+  doc.line(w / 2 - 65, 128, w / 2 + 65, 128);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(12);
+  doc.setTextColor(...INK_DARK);
+  doc.text(`${student.className}  ·  Admission No: ${student.admissionNumber}`, w / 2, 138, {
+    align: 'center',
+  });
+  const lines = doc.splitTextToSize(subtitle, w - 90);
+  doc.text(lines, w / 2, 148, { align: 'center' });
+
+  // Signatures
+  doc.setDrawColor(140, 155, 148);
+  doc.line(42, 174, 106, 174);
+  doc.line(w - 106, 174, w - 42, 174);
+  doc.setFontSize(10);
+  doc.setTextColor(...INK_MUTED);
+  doc.text(`Issued: ${new Date().toISOString().slice(0, 10)}`, 74, 180, { align: 'center' });
+  doc.text(`${school.headmasterName || 'Headmaster'}`, w - 74, 180, { align: 'center' });
+
+  doc.save(`Certificate_${student.admissionNumber}.pdf`);
+}
+

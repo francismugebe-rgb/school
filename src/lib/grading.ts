@@ -1,3 +1,5 @@
+import { GradingScaleType } from '../types';
+
 export function formatUsd(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   return new Intl.NumberFormat('en-US', {
@@ -16,7 +18,17 @@ export function calculateWeightedTotal(test1: number, test2: number, exam: numbe
   return Math.round(t1 * 0.2 + t2 * 0.2 + ex * 0.6);
 }
 
-export function calculateGrade(score: number): string {
+export function calculateGrade(score: number, scale: GradingScaleType = 'olevel'): string {
+  if (scale === 'alevel') {
+    if (score >= 75) return 'A';
+    if (score >= 65) return 'B';
+    if (score >= 55) return 'C';
+    if (score >= 45) return 'D';
+    if (score >= 38) return 'E';
+    if (score >= 30) return 'O';
+    return 'F';
+  }
+  // Standard ZIMSEC O-Level grading
   if (score >= 75) return 'A';
   if (score >= 65) return 'B';
   if (score >= 50) return 'C';
@@ -36,7 +48,9 @@ export function getGradeLabel(grade: string): string {
     case 'D':
       return 'Marginal Pass';
     case 'E':
-      return 'Weak';
+      return 'Weak Pass';
+    case 'O':
+      return 'Subsidiary Pass';
     default:
       return 'Needs Improvement';
   }
@@ -64,6 +78,16 @@ export function sanitizeId(raw: string): string {
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 64);
+}
+
+export function isSafeHttpUrl(url?: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export function normalizePhoneForWhatsApp(phone: string): string {

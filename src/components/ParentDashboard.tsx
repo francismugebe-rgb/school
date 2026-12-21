@@ -1,23 +1,35 @@
 import { useEffect, useState } from 'react';
 import {
   Bell,
+  BookOpen,
+  Calendar,
   CalendarDays,
   CheckSquare,
+  CreditCard,
   Download,
   FileText,
   GraduationCap,
+  IdCard,
+  MessageSquare,
   Plus,
   Receipt,
+  X,
 } from 'lucide-react';
 import {
   fetchAnnouncements,
+  fetchAssignments,
   fetchAttendanceByAdmissions,
   fetchClasses,
+  fetchEvents,
+  fetchExams,
+  fetchMessagesForParent,
+  fetchPaymentRequestsByAdmissions,
   fetchPaymentsByAdmissions,
   fetchReportSummariesByAdmissions,
   fetchResultsByAdmissions,
   fetchStudentsByAdmissions,
   fetchTimetables,
+  submitPaymentRequest,
   updateUserChildAdmissions,
 } from '../lib/db';
 import { formatUsd, ordinalSuffix } from '../lib/grading';
@@ -25,21 +37,31 @@ import {
   downloadFeeReceiptPdf,
   downloadFeeStatementPdf,
   downloadReportCardPdf,
+  downloadStudentIdCardPdf,
 } from '../lib/pdf';
 import {
   Announcement,
+  Assignment,
   AttendanceRecord,
+  DirectMessage,
+  ExamSchedule,
   Payment,
+  PaymentMethod,
+  PaymentRequest,
   ReportSummary,
   SchoolClass,
+  SchoolEvent,
   SchoolSettings,
   Student,
   SubjectResult,
   Timetable,
   UserProfile,
 } from '../types';
+import { AcademicsExtraPanel } from './AcademicsExtraPanel';
 import { AnnouncementsPage } from './AnnouncementsPage';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { EventsPanel } from './EventsPanel';
+import { MessagingPanel } from './MessagingPanel';
 import { TimetablePage } from './TimetablePage';
 
 interface ParentDashboardProps {
@@ -64,39 +86,80 @@ export function ParentDashboard({
   const [children, setChildren] = useState<Student[]>([]);
   const [selectedChildId, setSelectedChildId] = useState('');
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [results, setResults] = useState<SubjectResult[]>([]);
   const [summaries, setSummaries] = useState<ReportSummary[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [timetables, setTimetables] = useState<Timetable[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [exams, setExams] = useState<ExamSchedule[]>([]);
+  const [events, setEvents] = useState<SchoolEvent[]>([]);
+  const [messages, setMessages] = useState<DirectMessage[]>([]);
+
+  const [paynowConfigured, setPaynowConfigured] = useState(false);
+  const [showPayModal, setShowPayModal] = useState(false);
+  const [submittingPay, setSubmittingPay] = useState(false);
+  const [payForm, setPayForm] = useState({
+    amount: '',
+    method: 'EcoCash' as PaymentMethod,
+    reference: '',
+    payerPhone: user.phone || '',
+  });
+  const [toast, setToast] = useState<string | null>(null);
 
   // Link additional child admission number
   const [newAdmInput, setNewAdmInput] = useState('');
   const [linkMsg, setLinkMsg] = useState<string | null>(null);
 
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 5000);
+  };
+
+  useEffect(() => {
+    fetch('/api/payments/paynow/status')
+      .then((r) => (r.ok ? r.json() : { configured: false }))
+      .then((d) => setPaynowConfigured(Boolean(d?.configured)))
+      .catch(() => setPaynowConfigured(false));
+  }, []);
+
   const loadAll = async (admissions: string[]) => {
     setLoading(true);
     try {
-      const [cls, ann, tt] = await Promise.all([
+      const [cls, ann, tt, asg, exm, evt] = await Promise.all([
         fetchClasses(),
         fetchAnnouncements(true),
         fetchTimetables(),
+        fetchAssignments().catch(() => [] as Assignment[]),
+        fetchExams().catch(() => [] as ExamSchedule[]),
+        fetchEvents().catch(() => [] as SchoolEvent[]),
       ]);
       setClasses(cls);
       setAnnouncements(ann);
       setTimetables(tt);
+      setAssignments(asg);
+      setExams(exm);
+      setEvents(evt);
+
+      const msgs = await fetchMessagesForParent(user.uid, admissions).catch(
+        () => [] as DirectMessage[],
+      );
+      setMessages(msgs);
 
       if (admissions.length > 0) {
-        const [stus, pays, att, res, sum] = await Promise.all([
+        const [stus, pays, prqs, att, res, sum] = await Promise.all([
           fetchStudentsByAdmissions(admissions),
           fetchPaymentsByAdmissions(admissions),
+          fetchPaymentRequestsByAdmissions(admissions).catch(() => [] as PaymentRequest[]),
           fetchAttendanceByAdmissions(admissions),
           fetchResultsByAdmissions(admissions),
           fetchReportSummariesByAdmissions(admissions),
         ]);
         setChildren(stus);
         setPayments(pays);
+        setPaymentRequests(prqs);
         setAttendance(att);
         setResults(res);
         setSummaries(sum);
@@ -106,6 +169,7 @@ export function ParentDashboard({
       } else {
         setChildren([]);
         setPayments([]);
+        setPaymentRequests([]);
         setAttendance([]);
         setResults([]);
         setSummaries([]);
@@ -121,13 +185,22 @@ export function ParentDashboard({
 
   const activeChild = children.find((c) => c.id === selectedChildId) || children[0] || null;
   const childPayments = activeChild ? payments.filter((p) => p.studentId === activeChild.id) : [];
-  const childAttendance = activeChild ? attendance.filter((a) => a.studentId === activeChild.id) : [];
-  const childResults = activeChild
-    ? results.filter((r) => r.studentId === activeChild.id && r.term === school.currentTerm)
+  const childRequests = activeChild
+    ? paymentRequests.filter((r) => r.studentId === activeChild.id)
     : [];
-  const childSummary = activeChild
+  const childAttendance = activeChild ? attendance.filter((a) => a.studentId === activeChild.id) : [];
+
+  const rawSummary = activeChild
     ? summaries.find((s) => s.studentId === activeChild.id && s.term === school.currentTerm) || null
     : null;
+  // Respect Headmaster approval/publish workflow
+  const isPublished = rawSummary ? rawSummary.published !== false : false;
+  const childSummary = isPublished ? rawSummary : null;
+  const childResults =
+    activeChild && (!rawSummary || isPublished)
+      ? results.filter((r) => r.studentId === activeChild.id && r.term === school.currentTerm)
+      : [];
+  const rankingsEnabled = school.rankingsEnabled !== false;
 
   const attStats = {
     present: childAttendance.filter((a) => a.status === 'Present').length,
@@ -147,11 +220,90 @@ export function ParentDashboard({
     setLinkMsg(`Linked admission number ${adm}.`);
   };
 
+  const handleSubmitOnlinePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeChild) return;
+    const amount = Number(payForm.amount);
+    if (!amount || amount <= 0) {
+      showToast('Enter a valid USD amount.');
+      return;
+    }
+
+    setSubmittingPay(true);
+    try {
+      // If Paynow live backend credentials are configured & parent selected Paynow, initiate real gateway session
+      if (paynowConfigured && payForm.method === 'Paynow') {
+        const ref = `PN-${activeChild.admissionNumber}-${Date.now().toString(36).toUpperCase()}`;
+        const resp = await fetch('/api/payments/paynow/initiate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reference: ref,
+            amount,
+            email: user.email,
+            phone: payForm.payerPhone,
+            method: 'web',
+            description: `${school.schoolName} Fees - ${activeChild.fullName}`,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || 'Could not initiate Paynow session.');
+        }
+        await submitPaymentRequest({
+          student: activeChild,
+          amount,
+          method: 'Paynow',
+          reference: ref,
+          payerPhone: payForm.payerPhone,
+          term: school.currentTerm,
+          academicYear: school.academicYear,
+          submittedBy: { uid: user.uid, fullName: user.fullName },
+        });
+        setShowPayModal(false);
+        await loadAll(user.childAdmissionNumbers || []);
+        showToast(
+          `Paynow session initiated (Ref: ${ref}). Complete checkout via Paynow; Bursar confirms upon settlement.`,
+        );
+        return;
+      }
+
+      if (!payForm.reference.trim()) {
+        showToast('Please enter the payment transaction reference from your EcoCash/Bank SMS.');
+        return;
+      }
+
+      await submitPaymentRequest({
+        student: activeChild,
+        amount,
+        method: payForm.method,
+        reference: payForm.reference.trim(),
+        payerPhone: payForm.payerPhone,
+        term: school.currentTerm,
+        academicYear: school.academicYear,
+        submittedBy: { uid: user.uid, fullName: user.fullName },
+      });
+      setShowPayModal(false);
+      setPayForm({ ...payForm, reference: '' });
+      await loadAll(user.childAdmissionNumbers || []);
+      showToast(
+        'Payment reference submitted as PENDING. It will update your balance after the Bursar verifies it.',
+      );
+    } catch (err) {
+      showToast((err as Error).message || 'Could not submit payment.');
+    } finally {
+      setSubmittingPay(false);
+    }
+  };
+
   const tabs: NavTab[] = [
     { id: 'overview', label: 'My Children', shortLabel: 'Home', icon: <GraduationCap className="w-5 h-5" /> },
     { id: 'fees', label: 'Fees & Receipts', shortLabel: 'Fees', icon: <Receipt className="w-5 h-5" /> },
     { id: 'attendance', label: 'Attendance', icon: <CheckSquare className="w-5 h-5" /> },
     { id: 'results', label: 'Results', icon: <FileText className="w-5 h-5" /> },
+    { id: 'academics', label: 'Homework & Exams', shortLabel: 'Homework', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'messages', label: 'Messages', icon: <MessageSquare className="w-5 h-5" /> },
+    { id: 'events', label: 'School Events', shortLabel: 'Events', icon: <Calendar className="w-5 h-5" /> },
     { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', icon: <Bell className="w-5 h-5" /> },
     { id: 'timetable', label: 'Timetable', icon: <CalendarDays className="w-5 h-5" /> },
   ];
@@ -168,12 +320,17 @@ export function ParentDashboard({
       onSignOut={onSignOut}
       onViewPublicSite={onViewPublicSite}
     >
+      {toast && (
+        <div className="mb-5 p-4 rounded-lg bg-[#E5F1EA] dark:bg-[#173628] border border-[#BBD6C6] dark:border-[#2C5A44] text-[#0B3D2E] dark:text-[#E7F2EC] text-sm font-semibold">
+          {toast}
+        </div>
+      )}
+
       {loading ? (
-        <div className="h-48 rounded-xl bg-white border border-[#DDE8E2] animate-pulse" />
+        <div className="h-48 rounded-xl bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] animate-pulse" />
       ) : (
         <div className="space-y-6">
-          {/* Child Switcher if multiple children */}
-          {children.length > 0 && activeTab !== 'announcements' && (
+          {children.length > 0 && !['announcements', 'events', 'messages'].includes(activeTab) && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
                 {children.map((child) => (
@@ -184,7 +341,7 @@ export function ParentDashboard({
                     className={`px-4 py-2.5 rounded-lg text-sm font-semibold border transition-colors cursor-pointer ${
                       activeChild?.id === child.id
                         ? 'bg-[#0F5132] text-white border-[#0F5132]'
-                        : 'bg-white text-[#0B3D2E] border-[#DDE8E2] hover:bg-[#F2F7F4]'
+                        : 'bg-white dark:bg-[#132920] text-[#0B3D2E] dark:text-white border-[#DDE8E2] dark:border-[#244336] hover:bg-[#F2F7F4] dark:hover:bg-[#183328]'
                     }`}
                   >
                     {child.fullName} · {child.className}
@@ -192,85 +349,91 @@ export function ParentDashboard({
                 ))}
               </div>
               {activeChild && (
-                <p className="text-xs font-mono text-[#4F635B]">
+                <p className="text-xs font-mono text-[#4F635B] dark:text-[#9EB8AA]">
                   Admission No: {activeChild.admissionNumber}
                 </p>
               )}
             </div>
           )}
 
-          {children.length === 0 && activeTab !== 'announcements' && activeTab !== 'timetable' && (
-            <div className="bg-white border border-[#DDE8E2] rounded-xl p-6 sm:p-8 space-y-4 max-w-xl">
-              <h1 className="text-2xl font-bold text-[#0B3D2E]">Link Your Child</h1>
-              <p className="text-sm text-[#4F635B] leading-relaxed">
-                No students were found for admission numbers{' '}
-                <strong className="font-mono">
-                  {(user.childAdmissionNumbers || []).join(', ') || 'none'}
-                </strong>
-                . Enter the official Admission Number issued by the School Admin below.
-              </p>
-              <form onSubmit={handleLinkChild} className="flex flex-col sm:flex-row gap-3">
-                <input
-                  type="text"
-                  required
-                  value={newAdmInput}
-                  onChange={(e) => setNewAdmInput(e.target.value)}
-                  placeholder="Enter admission number"
-                  className="flex-1 h-12 px-4 rounded-lg border border-[#C8D8D0] font-mono text-base"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center justify-center gap-2 px-5 h-12 bg-[#0F5132] text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  Link Child
-                </button>
-              </form>
-              {linkMsg && <p className="text-sm text-[#0F5132] font-semibold">{linkMsg}</p>}
-            </div>
-          )}
+          {children.length === 0 &&
+            !['announcements', 'timetable', 'events', 'messages'].includes(activeTab) && (
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-6 sm:p-8 space-y-4 max-w-xl">
+                <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">Link Your Child</h1>
+                <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] leading-relaxed">
+                  No students were found for admission numbers{' '}
+                  <strong className="font-mono">
+                    {(user.childAdmissionNumbers || []).join(', ') || 'none'}
+                  </strong>
+                  . Enter the official Admission Number issued by the School Admin below.
+                </p>
+                <form onSubmit={handleLinkChild} className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={newAdmInput}
+                    onChange={(e) => setNewAdmInput(e.target.value)}
+                    placeholder="Enter admission number"
+                    className="flex-1 h-12 px-4 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] font-mono text-base"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-2 px-5 h-12 bg-[#0F5132] text-white font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Link Child
+                  </button>
+                </form>
+                {linkMsg && <p className="text-sm text-[#0F5132] font-semibold">{linkMsg}</p>}
+              </div>
+            )}
 
           {activeChild && activeTab === 'overview' && (
             <div className="space-y-6">
               <div>
-                <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] dark:text-white">
                   {activeChild.fullName}
                 </h1>
-                <p className="text-sm text-[#4F635B] mt-1">
+                <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA] mt-1">
                   {activeChild.className} · {school.currentTerm} {school.academicYear}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Fees Charged</p>
-                  <p className="text-2xl font-bold text-[#0B3D2E] tabular-nums mt-1.5">
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Fees Charged</p>
+                  <p className="text-2xl font-bold text-[#0B3D2E] dark:text-white tabular-nums mt-1.5">
                     {formatUsd(activeChild.feeCharged)}
                   </p>
+                  {activeChild.discount && activeChild.discount > 0 ? (
+                    <p className="text-xs text-[#7C5607] dark:text-[#EBD8A2] mt-0.5">
+                      Discount: -{formatUsd(activeChild.discount)}
+                    </p>
+                  ) : null}
                 </div>
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Fees Paid</p>
-                  <p className="text-2xl font-bold text-[#0F5132] tabular-nums mt-1.5">
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Fees Paid</p>
+                  <p className="text-2xl font-bold text-[#0F5132] dark:text-[#86EFAC] tabular-nums mt-1.5">
                     {formatUsd(activeChild.feePaid)}
                   </p>
                 </div>
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Balance Remaining</p>
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Balance Remaining</p>
                   <p
                     className={`text-2xl font-bold tabular-nums mt-1.5 ${
-                      activeChild.balance > 0 ? 'text-[#996B0C]' : 'text-[#0F5132]'
+                      activeChild.balance > 0 ? 'text-[#996B0C] dark:text-[#EBD8A2]' : 'text-[#0F5132] dark:text-[#86EFAC]'
                     }`}
                   >
                     {formatUsd(Math.max(0, activeChild.balance))}
                   </p>
                 </div>
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Term Average</p>
-                  <p className="text-2xl font-bold text-[#0B3D2E] tabular-nums mt-1.5">
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Term Average</p>
+                  <p className="text-2xl font-bold text-[#0B3D2E] dark:text-white tabular-nums mt-1.5">
                     {childSummary ? `${childSummary.average}% (${childSummary.overallGrade})` : '-'}
                   </p>
-                  {childSummary && (
-                    <p className="text-xs text-[#4F635B] mt-0.5">
+                  {childSummary && rankingsEnabled && (
+                    <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA] mt-0.5">
                       Position {ordinalSuffix(childSummary.classPosition)} of {childSummary.classSize}
                     </p>
                   )}
@@ -284,26 +447,35 @@ export function ParentDashboard({
                   className="inline-flex items-center gap-2 px-5 py-3 bg-[#0F5132] hover:bg-[#0B3D2E] text-white font-semibold rounded-lg cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Download Fee Statement PDF
+                  Fee Statement PDF
                 </button>
+                {childSummary && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadReportCardPdf(school, activeChild, childSummary, childResults, attStats)
+                    }
+                    className="inline-flex items-center gap-2 px-5 py-3 bg-[#C9972C] hover:bg-[#B8860B] text-[#06281E] font-bold rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Report Card PDF
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadReportCardPdf(school, activeChild, childSummary, childResults, attStats)
-                  }
-                  className="inline-flex items-center gap-2 px-5 py-3 bg-[#C9972C] hover:bg-[#B8860B] text-[#06281E] font-bold rounded-lg cursor-pointer"
+                  onClick={() => downloadStudentIdCardPdf(school, activeChild)}
+                  className="inline-flex items-center gap-2 px-5 py-3 bg-white dark:bg-[#132920] border border-[#C8D8D0] dark:border-[#2B4B3E] text-[#0B3D2E] dark:text-white font-semibold rounded-lg cursor-pointer"
                 >
-                  <Download className="w-4 h-4" />
-                  Download Report Card PDF
+                  <IdCard className="w-4 h-4" />
+                  Student ID Card PDF
                 </button>
               </div>
 
-              {/* Add another child box */}
               <form
                 onSubmit={handleLinkChild}
-                className="bg-white border border-[#DDE8E2] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-3"
+                className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-3"
               >
-                <p className="text-sm font-semibold text-[#0B3D2E] whitespace-nowrap">
+                <p className="text-sm font-semibold text-[#0B3D2E] dark:text-white whitespace-nowrap">
                   Have another child?
                 </p>
                 <input
@@ -311,7 +483,7 @@ export function ParentDashboard({
                   value={newAdmInput}
                   onChange={(e) => setNewAdmInput(e.target.value)}
                   placeholder="Enter Admission Number"
-                  className="flex-1 h-10 px-3 rounded-lg border border-[#C8D8D0] font-mono text-sm"
+                  className="flex-1 h-10 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] font-mono text-sm"
                 />
                 <button
                   type="submit"
@@ -325,29 +497,104 @@ export function ParentDashboard({
           )}
 
           {activeChild && activeTab === 'fees' && (
-            <div className="space-y-5">
+            <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-2xl font-bold text-[#0B3D2E]">Fees &amp; Payment History</h1>
-                  <p className="text-sm text-[#4F635B]">
+                  <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">
+                    Fees &amp; Payment History
+                  </h1>
+                  <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA]">
                     Charged {formatUsd(activeChild.feeCharged)} · Paid {formatUsd(activeChild.feePaid)} · Balance{' '}
-                    <strong className="text-[#996B0C]">{formatUsd(Math.max(0, activeChild.balance))}</strong>
+                    <strong className="text-[#996B0C] dark:text-[#EBD8A2]">
+                      {formatUsd(Math.max(0, activeChild.balance))}
+                    </strong>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => downloadFeeStatementPdf(school, activeChild, childPayments)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5132] text-white text-sm font-semibold rounded-lg cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Fee Statement PDF
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayForm({
+                        amount: activeChild.balance > 0 ? String(activeChild.balance) : '',
+                        method: paynowConfigured ? 'Paynow' : 'EcoCash',
+                        reference: '',
+                        payerPhone: user.phone || '',
+                      });
+                      setShowPayModal(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#C9972C] hover:bg-[#B08322] text-[#06281E] text-sm font-bold rounded-lg cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    Submit Fee Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadFeeStatementPdf(school, activeChild, childPayments)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5132] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Fee Statement PDF
+                  </button>
+                </div>
               </div>
 
-              <div className="bg-white border border-[#DDE8E2] rounded-xl overflow-x-auto">
+              {/* Payment Instructions */}
+              <div className="bg-[#FCF8EE] dark:bg-[#1E2417] border border-[#EBD8A2] dark:border-[#4F4726] rounded-xl p-4 text-sm text-[#3B4E46] dark:text-[#E8E2C8] space-y-1">
+                <p className="font-bold text-[#7C5607] dark:text-[#EBD8A2]">Official Payment Channels</p>
+                <p>
+                  <strong>EcoCash:</strong> {school.ecocashNumber} ({school.ecocashMerchant})
+                  {school.innbucksNumber ? ` · InnBucks: ${school.innbucksNumber}` : ''}
+                  {school.onemoneyNumber ? ` · OneMoney: ${school.onemoneyNumber}` : ''}
+                </p>
+                <p>
+                  <strong>Bank:</strong> {school.bankDetails}
+                </p>
+                <p className="text-xs text-[#5A6E65] dark:text-[#C5BEA0]">
+                  {paynowConfigured
+                    ? 'Paynow online gateway is enabled. Verified transactions update automatically once confirmed.'
+                    : 'Submit your mobile money or bank reference below. Payments remain Pending until verified by the Bursar office.'}
+                </p>
+              </div>
+
+              {/* Submitted Payment Requests Status */}
+              {childRequests.length > 0 && (
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-[#0B3D2E] dark:text-white">
+                    Submitted Payment Verifications
+                  </h2>
+                  <div className="divide-y divide-[#E6EFEA] dark:divide-[#203D31] text-sm">
+                    {childRequests.map((r) => (
+                      <div key={r.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold">{r.method}</span> · {formatUsd(r.amount)} ·{' '}
+                          <span className="font-mono text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                            Ref: {r.reference}
+                          </span>
+                          {r.notes && (
+                            <span className="block text-xs text-red-700 dark:text-red-400">{r.notes}</span>
+                          )}
+                        </div>
+                        <span
+                          className={`text-xs font-bold uppercase px-2 py-0.5 rounded ${
+                            r.status === 'verified'
+                              ? 'bg-[#E5F1EA] text-[#0F5132]'
+                              : r.status === 'rejected'
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-[#FCF8EE] text-[#996B0C]'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[560px]">
                   <thead>
-                    <tr className="bg-[#F2F7F4] border-b border-[#DDE8E2] text-xs font-semibold text-[#4F635B]">
+                    <tr className="bg-[#F2F7F4] dark:bg-[#1A352A] border-b border-[#DDE8E2] dark:border-[#244336] text-xs font-semibold text-[#4F635B] dark:text-[#A9C4B6]">
                       <th className="py-3.5 px-4">Date</th>
                       <th className="py-3.5 px-4">Receipt No.</th>
                       <th className="py-3.5 px-4">Method</th>
@@ -355,20 +602,20 @@ export function ParentDashboard({
                       <th className="py-3.5 px-4 text-right">Receipt</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6EFEA] text-sm">
+                  <tbody className="divide-y divide-[#E6EFEA] dark:divide-[#203D31] text-sm">
                     {childPayments.map((p) => (
                       <tr key={p.id}>
                         <td className="py-3.5 px-4 tabular-nums">{p.date}</td>
                         <td className="py-3.5 px-4 font-mono text-xs">{p.receiptNumber}</td>
                         <td className="py-3.5 px-4">{p.method}</td>
-                        <td className="py-3.5 px-4 text-right font-bold text-[#0F5132] tabular-nums">
+                        <td className="py-3.5 px-4 text-right font-bold text-[#0F5132] dark:text-[#86EFAC] tabular-nums">
                           {formatUsd(p.amount)}
                         </td>
                         <td className="py-3.5 px-4 text-right">
                           <button
                             type="button"
                             onClick={() => downloadFeeReceiptPdf(school, p, activeChild, 'download')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#0F5132] text-[#0F5132] text-xs font-semibold rounded-lg cursor-pointer"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 border border-[#0F5132] text-[#0F5132] dark:text-[#86EFAC] text-xs font-semibold rounded-lg cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             PDF
@@ -379,8 +626,8 @@ export function ParentDashboard({
                   </tbody>
                 </table>
                 {childPayments.length === 0 && (
-                  <div className="p-8 text-center text-[#4F635B] text-sm">
-                    No payments recorded yet for {activeChild.fullName}.
+                  <div className="p-8 text-center text-[#4F635B] dark:text-[#9EB8AA] text-sm">
+                    No confirmed payments recorded yet for {activeChild.fullName}.
                   </div>
                 )}
               </div>
@@ -389,33 +636,33 @@ export function ParentDashboard({
 
           {activeChild && activeTab === 'attendance' && (
             <div className="space-y-5">
-              <h1 className="text-2xl font-bold text-[#0B3D2E]">Attendance Record</h1>
+              <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">Attendance Record</h1>
               <div className="grid grid-cols-3 gap-4">
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Present Days</p>
-                  <p className="text-3xl font-bold text-[#0F5132] tabular-nums mt-1">{attStats.present}</p>
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Present</p>
+                  <p className="text-3xl font-bold text-[#0F5132] dark:text-[#86EFAC] tabular-nums mt-1">{attStats.present}</p>
                 </div>
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Absent Days</p>
-                  <p className="text-3xl font-bold text-red-700 tabular-nums mt-1">{attStats.absent}</p>
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Absent</p>
+                  <p className="text-3xl font-bold text-red-700 dark:text-red-400 tabular-nums mt-1">{attStats.absent}</p>
                 </div>
-                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Late Days</p>
-                  <p className="text-3xl font-bold text-[#996B0C] tabular-nums mt-1">{attStats.late}</p>
+                <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B] dark:text-[#9EB8AA]">Late</p>
+                  <p className="text-3xl font-bold text-[#996B0C] dark:text-[#EBD8A2] tabular-nums mt-1">{attStats.late}</p>
                 </div>
               </div>
 
-              <div className="bg-white border border-[#DDE8E2] rounded-xl divide-y divide-[#E6EFEA]">
+              <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl divide-y divide-[#E6EFEA] dark:divide-[#203D31]">
                 {childAttendance.map((a) => (
                   <div key={a.id} className="px-5 py-3.5 flex items-center justify-between text-sm">
-                    <span className="font-medium tabular-nums text-[#0B3D2E]">{a.date}</span>
+                    <span className="font-medium tabular-nums text-[#0B3D2E] dark:text-white">{a.date}</span>
                     <span
                       className={`font-bold ${
                         a.status === 'Present'
-                          ? 'text-[#0F5132]'
+                          ? 'text-[#0F5132] dark:text-[#86EFAC]'
                           : a.status === 'Absent'
-                            ? 'text-red-700'
-                            : 'text-[#996B0C]'
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-[#996B0C] dark:text-[#EBD8A2]'
                       }`}
                     >
                       {a.status}
@@ -423,7 +670,7 @@ export function ParentDashboard({
                   </div>
                 ))}
                 {childAttendance.length === 0 && (
-                  <div className="p-8 text-center text-[#4F635B] text-sm">
+                  <div className="p-8 text-center text-[#4F635B] dark:text-[#9EB8AA] text-sm">
                     No attendance recorded yet.
                   </div>
                 )}
@@ -435,69 +682,127 @@ export function ParentDashboard({
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-2xl font-bold text-[#0B3D2E]">Exam Results &amp; Report Card</h1>
-                  <p className="text-sm text-[#4F635B]">
+                  <h1 className="text-2xl font-bold text-[#0B3D2E] dark:text-white">
+                    Exam Results &amp; Report Card
+                  </h1>
+                  <p className="text-sm text-[#4F635B] dark:text-[#9EB8AA]">
                     {childSummary
-                      ? `Average ${childSummary.average}% · Grade ${childSummary.overallGrade} · Position ${ordinalSuffix(childSummary.classPosition)} of ${childSummary.classSize}`
+                      ? `Average ${childSummary.average}% · Grade ${childSummary.overallGrade}${
+                          rankingsEnabled
+                            ? ` · Position ${ordinalSuffix(childSummary.classPosition)} of ${childSummary.classSize}`
+                            : ''
+                        }`
                       : `${school.currentTerm} ${school.academicYear}`}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadReportCardPdf(school, activeChild, childSummary, childResults, attStats)
-                  }
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5132] text-white text-sm font-semibold rounded-lg cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Download Report Card PDF
-                </button>
+                {childSummary && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadReportCardPdf(school, activeChild, childSummary, childResults, attStats)
+                    }
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5132] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download Report Card PDF
+                  </button>
+                )}
               </div>
 
-              <div className="bg-white border border-[#DDE8E2] rounded-xl overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[540px]">
-                  <thead>
-                    <tr className="bg-[#F2F7F4] border-b border-[#DDE8E2] text-xs font-semibold text-[#4F635B]">
-                      <th className="py-3.5 px-4">Subject</th>
-                      <th className="py-3.5 px-3 text-center">Test 1</th>
-                      <th className="py-3.5 px-3 text-center">Test 2</th>
-                      <th className="py-3.5 px-3 text-center">Exam</th>
-                      <th className="py-3.5 px-3 text-center">Total</th>
-                      <th className="py-3.5 px-3 text-center">Grade</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6EFEA] text-sm">
-                    {childResults.map((r) => (
-                      <tr key={r.id}>
-                        <td className="py-3.5 px-4 font-semibold text-[#0B3D2E]">{r.subject}</td>
-                        <td className="py-3.5 px-3 text-center tabular-nums">{r.test1}</td>
-                        <td className="py-3.5 px-3 text-center tabular-nums">{r.test2}</td>
-                        <td className="py-3.5 px-3 text-center tabular-nums">{r.exam}</td>
-                        <td className="py-3.5 px-3 text-center font-bold tabular-nums">{r.total}%</td>
-                        <td className="py-3.5 px-3 text-center font-bold text-[#0F5132]">{r.grade}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {childSummary && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                    <p className="text-xs font-semibold text-[#7C5607] mb-1">Teacher Comment</p>
-                    <p className="text-sm text-[#17241F] leading-relaxed">
-                      {childSummary.teacherComment}
-                    </p>
-                  </div>
-                  <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                    <p className="text-xs font-semibold text-[#7C5607] mb-1">Headmaster Comment</p>
-                    <p className="text-sm text-[#17241F] leading-relaxed">
-                      {childSummary.headComment}
-                    </p>
-                  </div>
+              {rawSummary && !isPublished ? (
+                <div className="bg-[#FCF8EE] dark:bg-[#1E2417] border border-[#EBD8A2] dark:border-[#4F4726] rounded-xl p-8 text-center">
+                  <p className="font-bold text-[#7C5607] dark:text-[#EBD8A2]">
+                    Report card awaiting Headmaster approval
+                  </p>
+                  <p className="text-sm text-[#4F635B] dark:text-[#C5BEA0] mt-1">
+                    Results for {school.currentTerm} will appear here once formally published by the school office.
+                  </p>
                 </div>
+              ) : (
+                <>
+                  <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-[540px]">
+                      <thead>
+                        <tr className="bg-[#F2F7F4] dark:bg-[#1A352A] border-b border-[#DDE8E2] dark:border-[#244336] text-xs font-semibold text-[#4F635B] dark:text-[#A9C4B6]">
+                          <th className="py-3.5 px-4">Subject</th>
+                          <th className="py-3.5 px-3 text-center">Test 1</th>
+                          <th className="py-3.5 px-3 text-center">Test 2</th>
+                          <th className="py-3.5 px-3 text-center">Exam</th>
+                          <th className="py-3.5 px-3 text-center">Total</th>
+                          <th className="py-3.5 px-3 text-center">Grade</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6EFEA] dark:divide-[#203D31] text-sm">
+                        {childResults.map((r) => (
+                          <tr key={r.id}>
+                            <td className="py-3.5 px-4 font-semibold text-[#0B3D2E] dark:text-white">{r.subject}</td>
+                            <td className="py-3.5 px-3 text-center tabular-nums">{r.test1}</td>
+                            <td className="py-3.5 px-3 text-center tabular-nums">{r.test2}</td>
+                            <td className="py-3.5 px-3 text-center tabular-nums">{r.exam}</td>
+                            <td className="py-3.5 px-3 text-center font-bold tabular-nums">{r.total}%</td>
+                            <td className="py-3.5 px-3 text-center font-bold text-[#0F5132] dark:text-[#86EFAC]">{r.grade}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {childResults.length === 0 && (
+                      <div className="p-8 text-center text-sm text-[#4F635B] dark:text-[#9EB8AA]">
+                        No published results for this term yet.
+                      </div>
+                    )}
+                  </div>
+
+                  {childSummary && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                        <p className="text-xs font-semibold text-[#7C5607] dark:text-[#EBD8A2] mb-1">Teacher Comment</p>
+                        <p className="text-sm text-[#17241F] dark:text-[#DCE9E2] leading-relaxed">
+                          {childSummary.teacherComment}
+                        </p>
+                      </div>
+                      <div className="bg-white dark:bg-[#132920] border border-[#DDE8E2] dark:border-[#244336] rounded-xl p-5">
+                        <p className="text-xs font-semibold text-[#7C5607] dark:text-[#EBD8A2] mb-1">Headmaster Comment</p>
+                        <p className="text-sm text-[#17241F] dark:text-[#DCE9E2] leading-relaxed">
+                          {childSummary.headComment}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
+          )}
+
+          {activeChild && activeTab === 'academics' && (
+            <AcademicsExtraPanel
+              user={user}
+              school={school}
+              classes={classes}
+              assignments={assignments}
+              exams={exams}
+              canManage={false}
+              filterClassId={activeChild.classId}
+              onRefresh={() => loadAll(user.childAdmissionNumbers || [])}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'messages' && (
+            <MessagingPanel
+              user={user}
+              messages={messages}
+              students={children}
+              onRefresh={() => loadAll(user.childAdmissionNumbers || [])}
+              onToast={showToast}
+            />
+          )}
+
+          {activeTab === 'events' && (
+            <EventsPanel
+              events={events}
+              canManage={false}
+              onRefresh={() => loadAll(user.childAdmissionNumbers || [])}
+            />
           )}
 
           {activeTab === 'announcements' && (
@@ -520,6 +825,106 @@ export function ParentDashboard({
               onRefresh={() => loadAll(user.childAdmissionNumbers || [])}
             />
           )}
+        </div>
+      )}
+
+      {/* Submit Payment Modal */}
+      {showPayModal && activeChild && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitOnlinePayment}
+            className="bg-white dark:bg-[#132920] rounded-xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-[#0B3D2E] dark:text-white">
+                Submit Fee Payment
+              </h2>
+              <button type="button" onClick={() => setShowPayModal(false)} className="p-2 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-[#F2F7F4] dark:bg-[#0D1E17] text-sm">
+              <p className="font-bold text-[#0B3D2E] dark:text-white">{activeChild.fullName}</p>
+              <p className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                Balance Remaining: <strong>{formatUsd(Math.max(0, activeChild.balance))}</strong>
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-sm font-semibold">Amount (USD) *</span>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={payForm.amount}
+                  onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                  className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-sm font-semibold">Channel *</span>
+                <select
+                  value={payForm.method}
+                  onChange={(e) => setPayForm({ ...payForm, method: e.target.value as PaymentMethod })}
+                  className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
+                >
+                  <option value="EcoCash">EcoCash</option>
+                  <option value="Innbucks">InnBucks</option>
+                  <option value="OneMoney">OneMoney</option>
+                  <option value="Bank">Bank Transfer</option>
+                  <option value="Paynow">Paynow</option>
+                  <option value="Card">Card</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-sm font-semibold">Payer Phone Number</span>
+              <input
+                type="tel"
+                value={payForm.payerPhone}
+                onChange={(e) => setPayForm({ ...payForm, payerPhone: e.target.value })}
+                className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm"
+              />
+            </label>
+
+            {!(paynowConfigured && payForm.method === 'Paynow') && (
+              <label className="block space-y-1">
+                <span className="text-sm font-semibold">Transaction / Confirmation Reference *</span>
+                <input
+                  type="text"
+                  required
+                  value={payForm.reference}
+                  onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })}
+                  placeholder="Enter EcoCash/Bank SMS reference"
+                  className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] dark:border-[#2B4B3E] bg-white dark:bg-[#0D1E17] text-sm font-mono"
+                />
+                <span className="text-xs text-[#4F635B] dark:text-[#9EB8AA]">
+                  This is logged as <strong>Pending Verification</strong> until confirmed by the Bursar.
+                </span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPayModal(false)}
+                className="px-4 py-2.5 rounded-lg border border-[#C8D8D0] text-sm font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingPay}
+                className="px-5 py-2.5 rounded-lg bg-[#0F5132] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+              >
+                {submittingPay ? 'Submitting...' : 'Submit for Verification'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </DashboardShell>

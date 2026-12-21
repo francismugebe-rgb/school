@@ -4,6 +4,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AuthMode, AuthScreen } from './components/AuthScreen';
 import { BursarDashboard } from './components/BursarDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LibrarianDashboard } from './components/LibrarianDashboard';
 import { ParentDashboard } from './components/ParentDashboard';
 import { PublicPage, PublicWebsite } from './components/PublicWebsite';
 import { TeacherDashboard } from './components/TeacherDashboard';
@@ -11,19 +12,21 @@ import { StudentDashboard } from './components/StudentDashboard';
 import {
   createUserProfile,
   fetchClasses,
+  fetchEvents,
   fetchSchoolSettings,
   fetchUserProfile,
   updateUserProfileByAdmin,
 } from './lib/db';
 import { auth, testConnection } from './lib/firebase';
 import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_SCHOOL_SETTINGS } from './lib/defaults';
-import { SchoolClass, SchoolSettings, UserProfile } from './types';
+import { SchoolClass, SchoolEvent, SchoolSettings, UserProfile } from './types';
 
 type AppView = 'public' | 'auth' | 'dashboard';
 
 export default function App() {
   const [school, setSchool] = useState<SchoolSettings>(DEFAULT_SCHOOL_SETTINGS);
   const [publicClasses, setPublicClasses] = useState<SchoolClass[]>([]);
+  const [publicEvents, setPublicEvents] = useState<SchoolEvent[]>([]);
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 
@@ -37,6 +40,9 @@ export default function App() {
     fetchClasses()
       .then(setPublicClasses)
       .catch(() => setPublicClasses([]));
+    fetchEvents()
+      .then(setPublicEvents)
+      .catch(() => setPublicEvents([]));
 
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
@@ -133,7 +139,7 @@ export default function App() {
 
       {view === 'dashboard' && userProfile && (
         <>
-          {userProfile.role === 'admin' && (
+          {['admin', 'headmaster', 'secretary'].includes(userProfile.role) && (
             <AdminDashboard
               school={school}
               user={userProfile}
@@ -142,8 +148,16 @@ export default function App() {
               onViewPublicSite={() => setView('public')}
             />
           )}
-          {userProfile.role === 'bursar' && (
+          {['bursar', 'accountant'].includes(userProfile.role) && (
             <BursarDashboard
+              school={school}
+              user={userProfile}
+              onSignOut={handleSignOut}
+              onViewPublicSite={() => setView('public')}
+            />
+          )}
+          {userProfile.role === 'librarian' && (
+            <LibrarianDashboard
               school={school}
               user={userProfile}
               onSignOut={handleSignOut}
@@ -182,6 +196,7 @@ export default function App() {
         <PublicWebsite
           school={school}
           classes={publicClasses}
+          events={publicEvents}
           activePage={publicPage}
           onNavigate={setPublicPage}
           onOpenAuth={handleOpenAuth}
