@@ -44,6 +44,10 @@ interface TeacherDashboardProps {
   user: UserProfile;
   onSignOut: () => void;
   onViewPublicSite: () => void;
+  embedded?: boolean;
+  embeddedSearch?: string;
+  initialTab?: 'students' | 'attendance' | 'marks' | 'reports';
+  onDataChanged?: () => void;
 }
 
 export function TeacherDashboard({
@@ -51,9 +55,14 @@ export function TeacherDashboard({
   user,
   onSignOut,
   onViewPublicSite,
+  embedded = false,
+  embeddedSearch,
+  initialTab = 'attendance',
+  onDataChanged,
 }: TeacherDashboardProps) {
-  const [activeTab, setActiveTab] = useState('students');
+  const [activeTab, setActiveTab] = useState<string>(embedded ? initialTab : 'students');
   const [globalSearch, setGlobalSearch] = useState('');
+  const effectiveSearch = embedded ? (embeddedSearch ?? '') : globalSearch;
   const [loading, setLoading] = useState(true);
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -137,7 +146,7 @@ export function TeacherDashboard({
 
   const currentClass = classes.find((c) => c.id === selectedClassId);
   const classStudents = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     return allStudents
       .filter((s) => s.classId === selectedClassId)
       .filter((s) =>
@@ -145,7 +154,7 @@ export function TeacherDashboard({
           ? true
           : s.fullName.toLowerCase().includes(q) || s.admissionNumber.toLowerCase().includes(q),
       );
-  }, [allStudents, selectedClassId, globalSearch]);
+  }, [allStudents, selectedClassId, effectiveSearch]);
 
   // Keep selected subject valid for selected class
   useEffect(() => {
@@ -223,6 +232,7 @@ export function TeacherDashboard({
         recordedByName: user.fullName,
       });
       await loadClassData(selectedClassId);
+      onDataChanged?.();
       showToast(`Attendance saved for ${currentClass.name} on ${attendanceDate}.`);
     } finally {
       setSavingAttendance(false);
@@ -251,6 +261,7 @@ export function TeacherDashboard({
         recordedByName: user.fullName,
       });
       await loadClassData(selectedClassId);
+      onDataChanged?.();
       showToast(`Saved ${selectedSubject} marks and updated averages & class positions.`);
     } finally {
       setSavingMarks(false);
@@ -275,18 +286,33 @@ export function TeacherDashboard({
     { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', icon: <Bell className="w-5 h-5" /> },
   ];
 
-  return (
-    <DashboardShell
-      school={school}
-      user={user}
-      tabs={tabs}
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      globalSearch={globalSearch}
-      onGlobalSearchChange={setGlobalSearch}
-      onSignOut={onSignOut}
-      onViewPublicSite={onViewPublicSite}
-    >
+  const innerContent = (
+    <>
+      {embedded && (
+        <div className="mb-5 flex flex-wrap items-center gap-1 p-1 bg-[#EBF3EE] rounded-lg w-fit max-w-full overflow-x-auto">
+          {(
+            [
+              ['attendance', 'Attendance', <CheckSquare key="a" className="w-4 h-4" />],
+              ['marks', 'Enter Marks', <ClipboardList key="m" className="w-4 h-4" />],
+              ['reports', 'Report Cards', <FileCheck2 key="r" className="w-4 h-4" />],
+              ['students', 'Class List', <Users key="s" className="w-4 h-4" />],
+            ] as const
+          ).map(([id, label, icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === id ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+              }`}
+            >
+              {icon}
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {toast && (
         <div className="mb-5 p-4 rounded-lg bg-[#E5F1EA] border border-[#BBD6C6] text-[#0B3D2E] text-sm font-semibold">
           {toast}
@@ -636,12 +662,32 @@ export function TeacherDashboard({
               user={user}
               classes={classes}
               announcements={announcements}
-              globalSearch={globalSearch}
+              globalSearch={effectiveSearch}
               onRefresh={loadBase}
             />
           )}
         </>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div>{innerContent}</div>;
+  }
+
+  return (
+    <DashboardShell
+      school={school}
+      user={user}
+      tabs={tabs}
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      globalSearch={globalSearch}
+      onGlobalSearchChange={setGlobalSearch}
+      onSignOut={onSignOut}
+      onViewPublicSite={onViewPublicSite}
+    >
+      {innerContent}
     </DashboardShell>
   );
 }

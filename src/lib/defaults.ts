@@ -24,4 +24,4 @@ export const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   logoUrl: SCHOOL_ASSETS.logo,
 };
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'FRANCISMUGEBE@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'francismugebe@gmail.com';

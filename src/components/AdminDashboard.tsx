@@ -10,15 +10,21 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowRight,
   Bell,
   BookOpen,
   CalendarDays,
+  CheckSquare,
+  Crown,
+  DollarSign,
   FileSpreadsheet,
   GraduationCap,
+  Inbox,
   LayoutDashboard,
   Pencil,
   Plus,
   Settings,
+  ShieldCheck,
   Trash2,
   UserCheck,
   Users,
@@ -45,6 +51,7 @@ import {
   saveTeacher,
   syncClassFeeToStudents,
 } from '../lib/db';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/defaults';
 import { exportFeesReportToExcel, exportStudentsToExcel } from '../lib/excel';
 import { createAuthUserAsAdmin } from '../lib/firebase';
 import { formatUsd } from '../lib/grading';
@@ -52,6 +59,7 @@ import {
   Announcement,
   Enquiry,
   Payment,
+  PaymentMethod,
   SchoolClass,
   SchoolSettings,
   Student,
@@ -60,10 +68,13 @@ import {
   TermName,
   Timetable,
   UserProfile,
+  UserRole,
 } from '../types';
 import { AdminUsersPanel } from './AdminUsersPanel';
 import { AnnouncementsPage } from './AnnouncementsPage';
+import { BursarDashboard } from './BursarDashboard';
 import { DashboardShell, NavTab } from './DashboardShell';
+import { TeacherDashboard } from './TeacherDashboard';
 import { TimetablePage } from './TimetablePage';
 
 interface AdminDashboardProps {
@@ -96,7 +107,13 @@ export function AdminDashboard({
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
 
   const [classFilter, setClassFilter] = useState('all');
+  const [enquiryFilter, setEnquiryFilter] = useState<'all' | 'new' | 'reviewed'>('all');
+  const [academicsInitialTab, setAcademicsInitialTab] = useState<'attendance' | 'marks' | 'reports' | 'students'>('attendance');
+  const [feesInitialTab, setFeesInitialTab] = useState<'fees' | 'receipts'>('fees');
   const [notice, setNotice] = useState<string | null>(null);
+
+  const isSuperAdmin =
+    user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
   // Student Modal
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -187,6 +204,10 @@ export function AdminDashboard({
   };
 
   // KPI Metrics
+  const totalCharged = useMemo(
+    () => students.reduce((sum, s) => sum + s.feeCharged, 0),
+    [students],
+  );
   const totalCollected = useMemo(
     () => students.reduce((sum, s) => sum + s.feePaid, 0),
     [students],
@@ -195,6 +216,7 @@ export function AdminDashboard({
     () => students.reduce((sum, s) => sum + Math.max(0, s.balance), 0),
     [students],
   );
+  const collectionRate = totalCharged > 0 ? Math.min(100, Math.round((totalCollected / totalCharged) * 100)) : 0;
   const unpaidCount = useMemo(
     () => students.filter((s) => s.feePaid === 0 && s.balance > 0).length,
     [students],
@@ -203,6 +225,50 @@ export function AdminDashboard({
     () => students.filter((s) => s.balance > 0).length,
     [students],
   );
+  const newEnquiriesCount = useMemo(
+    () => enquiries.filter((e) => e.status === 'new').length,
+    [enquiries],
+  );
+  const paymentMethodTotals = useMemo(() => {
+    const methods: PaymentMethod[] = ['EcoCash', 'Cash', 'Bank', 'Paynow'];
+    return methods.map((method) => {
+      const list = payments.filter((p) => p.method === method);
+      const total = list.reduce((acc, p) => acc + p.amount, 0);
+      return { method, count: list.length, total };
+    });
+  }, [payments]);
+  const totalReceiptsAmount = useMemo(
+    () => payments.reduce((acc, p) => acc + p.amount, 0),
+    [payments],
+  );
+  const roleBreakdown = useMemo(() => {
+    const counts: Record<UserRole, number> = {
+      admin: 0,
+      bursar: 0,
+      teacher: 0,
+      student: 0,
+      parent: 0,
+    };
+    portalUsers.forEach((u) => {
+      counts[u.role] = (counts[u.role] || 0) + 1;
+    });
+    return counts;
+  }, [portalUsers]);
+  const filteredEnquiries = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    return enquiries.filter((e) => {
+      if (enquiryFilter !== 'all' && e.status !== enquiryFilter) return false;
+      if (!q) return true;
+      return (
+        e.fullName.toLowerCase().includes(q) ||
+        e.email.toLowerCase().includes(q) ||
+        e.phone.toLowerCase().includes(q) ||
+        (e.studentName || '').toLowerCase().includes(q) ||
+        (e.classApplied || '').toLowerCase().includes(q) ||
+        e.message.toLowerCase().includes(q)
+      );
+    });
+  }, [enquiries, enquiryFilter, globalSearch]);
 
   // Charts Data
   const feesByClassData = useMemo(() => {
@@ -477,15 +543,45 @@ export function AdminDashboard({
   };
 
   const tabs: NavTab[] = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-5 h-5" /> },
-    { id: 'users', label: 'Users & Accounts', shortLabel: 'Users', icon: <UserCheck className="w-5 h-5" /> },
-    { id: 'students', label: 'Students', icon: <GraduationCap className="w-5 h-5" /> },
-    { id: 'classes', label: 'Teachers & Classes', shortLabel: 'Classes', icon: <BookOpen className="w-5 h-5" /> },
-    { id: 'reports', label: 'Reports & Excel', shortLabel: 'Reports', icon: <FileSpreadsheet className="w-5 h-5" /> },
-    { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', icon: <Bell className="w-5 h-5" /> },
-    { id: 'timetable', label: 'Timetable', icon: <CalendarDays className="w-5 h-5" /> },
-    { id: 'settings', label: 'School Settings', shortLabel: 'Settings', icon: <Settings className="w-5 h-5" /> },
+    { id: 'overview', label: 'Overview', section: 'Command Center', icon: <LayoutDashboard className="w-5 h-5" /> },
+    { id: 'users', label: 'Users & Accounts', shortLabel: 'Users', section: 'People & Access', icon: <UserCheck className="w-5 h-5" /> },
+    { id: 'students', label: 'Students', section: 'People & Access', icon: <GraduationCap className="w-5 h-5" /> },
+    { id: 'classes', label: 'Teachers & Classes', shortLabel: 'Classes', section: 'People & Access', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'fees', label: 'Fees & Payments', shortLabel: 'Fees', section: 'Bursar & Finance', icon: <DollarSign className="w-5 h-5" /> },
+    { id: 'academics', label: 'Attendance & Marks', shortLabel: 'Marks', section: 'Academics', icon: <CheckSquare className="w-5 h-5" /> },
+    { id: 'timetable', label: 'Timetable', section: 'Academics', icon: <CalendarDays className="w-5 h-5" /> },
+    { id: 'enquiries', label: 'Enquiries', section: 'Operations', badge: newEnquiriesCount, icon: <Inbox className="w-5 h-5" /> },
+    { id: 'reports', label: 'Reports & Excel', shortLabel: 'Reports', section: 'Operations', icon: <FileSpreadsheet className="w-5 h-5" /> },
+    { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', section: 'Operations', icon: <Bell className="w-5 h-5" /> },
+    { id: 'settings', label: 'School Settings', shortLabel: 'Settings', section: 'Operations', icon: <Settings className="w-5 h-5" /> },
   ];
+
+  const openEnrollFromEnquiry = (enq: Enquiry) => {
+    if (classes.length === 0) {
+      setActiveTab('classes');
+      showToast('Please create a class first before enrolling an applicant.');
+      return;
+    }
+    const matchedClass =
+      classes.find((c) => c.name.toLowerCase() === (enq.classApplied || '').toLowerCase()) ||
+      classes[0];
+    setEditingStudent(null);
+    const nextNum = students.length + 1;
+    setStuForm({
+      admissionNumber: `ADM-${school.academicYear}-${String(nextNum).padStart(3, '0')}`,
+      fullName: enq.studentName || enq.fullName,
+      classId: matchedClass.id,
+      gender: 'Male',
+      dob: '2011-05-10',
+      parentName: enq.fullName,
+      parentPhone: enq.phone || '+263 77',
+      parentEmail: enq.email || '',
+      createLogin: false,
+      loginEmail: '',
+      loginPassword: '',
+    });
+    setStudentModalOpen(true);
+  };
 
   return (
     <DashboardShell
@@ -513,34 +609,6 @@ export function AdminDashboard({
         </div>
       ) : (
         <>
-          {/* Fresh School Setup Card */}
-          {(classes.length === 0 || students.length === 0) && activeTab === 'overview' && (
-            <div className="mb-6 bg-[#0B3D2E] text-white rounded-xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold">Set up your school records</h2>
-                <p className="text-sm text-[#D6E5DD] mt-1">
-                  Start by creating your classes (Form 1–6), adding teachers and staff accounts, and enrolling students.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('classes')}
-                  className="px-4 py-2.5 bg-white text-[#0B3D2E] font-semibold text-sm rounded-lg cursor-pointer"
-                >
-                  Add Classes &amp; Teachers
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('users')}
-                  className="px-4 py-2.5 bg-[#C9972C] hover:bg-[#B8860B] text-[#06281E] font-bold text-sm rounded-lg cursor-pointer"
-                >
-                  Add User Accounts
-                </button>
-              </div>
-            </div>
-          )}
-
           {activeTab === 'users' && (
             <AdminUsersPanel
               currentAdminUid={user.uid}
@@ -553,39 +621,245 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
+          {activeTab === 'fees' && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">
+                  Fees &amp; Payments Desk
+                </h1>
+                <p className="text-sm text-[#4F635B] mt-1">
+                  Full Bursar controls: record USD payments (Cash, EcoCash, Bank, Paynow), print receipts &amp; statements, and send WhatsApp fee reminders.
+                </p>
+              </div>
+              <BursarDashboard
+                key={`bursar-${feesInitialTab}`}
+                school={school}
+                user={user}
+                onSignOut={onSignOut}
+                onViewPublicSite={onViewPublicSite}
+                embedded
+                embeddedSearch={globalSearch}
+                initialTab={feesInitialTab}
+                onDataChanged={loadAll}
+              />
+            </div>
+          )}
+
+          {activeTab === 'academics' && (
+            <div className="space-y-4">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">
+                  Attendance, Marks &amp; Report Cards
+                </h1>
+                <p className="text-sm text-[#4F635B] mt-1">
+                  Full Teacher controls across every class: mark daily attendance, enter marks, auto-rank students, edit headmaster comments, and download PDF report cards.
+                </p>
+              </div>
+              <TeacherDashboard
+                key={`teacher-${academicsInitialTab}`}
+                school={school}
+                user={user}
+                onSignOut={onSignOut}
+                onViewPublicSite={onViewPublicSite}
+                embedded
+                embeddedSearch={globalSearch}
+                initialTab={academicsInitialTab}
+                onDataChanged={loadAll}
+              />
+            </div>
+          )}
+
+          {activeTab === 'enquiries' && (
+            <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-bold text-[#0B3D2E]">
-                    Admin Overview
+                    Admissions &amp; Contact Enquiries
                   </h1>
                   <p className="text-sm text-[#4F635B] mt-1">
-                    {school.currentTerm} {school.academicYear} snapshot for {school.schoolName}.
+                    {newEnquiriesCount} unread · {enquiries.length} total submissions from the public website.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => exportStudentsToExcel(students, school.schoolName)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#C8D8D0] hover:bg-[#F2F7F4] text-[#0B3D2E] text-sm font-semibold rounded-lg cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    Export Students
-                  </button>
-                  <button
-                    type="button"
-                    onClick={openAddStudent}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-sm font-semibold rounded-lg cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add Student
-                  </button>
+                <div className="flex items-center gap-1 p-1 bg-[#EBF3EE] rounded-lg w-fit">
+                  {(['all', 'new', 'reviewed'] as const).map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setEnquiryFilter(status)}
+                      className={`px-3.5 py-2 text-xs font-semibold rounded-md capitalize cursor-pointer ${
+                        enquiryFilter === status ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+                      }`}
+                    >
+                      {status}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {/* KPI Grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="bg-white border border-[#DDE8E2] rounded-xl divide-y divide-[#E6EFEA]">
+                {filteredEnquiries.map((enq) => (
+                  <div
+                    key={enq.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-bold text-[#0B3D2E] text-base">{enq.fullName}</p>
+                        <span className="text-xs font-semibold text-[#7C5607]">
+                          · {enq.type === 'admission' ? `Enrolment (${enq.classApplied || 'General'})` : 'Contact Message'}
+                        </span>
+                        <span
+                          className={`text-xs font-bold ${
+                            enq.status === 'new' ? 'text-[#0F5132]' : 'text-[#6B8077]'
+                          }`}
+                        >
+                          · {enq.status === 'new' ? 'New' : 'Reviewed'}
+                        </span>
+                      </div>
+                      {enq.studentName && (
+                        <p className="text-sm font-medium text-[#17241F]">
+                          Student: {enq.studentName}
+                        </p>
+                      )}
+                      <p className="text-sm text-[#4F635B] tabular-nums">
+                        {enq.phone} · {enq.email}
+                      </p>
+                      <p className="text-sm text-[#3B4E46] leading-relaxed pt-1">{enq.message}</p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {enq.type === 'admission' && (
+                        <button
+                          type="button"
+                          onClick={() => openEnrollFromEnquiry(enq)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5132] hover:bg-[#0B3D2E] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Enroll Student
+                        </button>
+                      )}
+                      {enq.status === 'new' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await markEnquiryReviewed(enq.id);
+                            await loadAll();
+                            showToast(`Marked enquiry from ${enq.fullName} as reviewed.`);
+                          }}
+                          className="px-4 py-2 bg-[#E5F1EA] hover:bg-[#D5E9DD] text-[#0B3D2E] text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          Mark Reviewed
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {filteredEnquiries.length === 0 && (
+                  <div className="p-12 text-center text-sm text-[#4F635B]">
+                    No enquiries match this filter yet.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              {/* Executive Command Hero Banner */}
+              <section className="bg-[#0B3D2E] text-white rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 border border-[#06281E]">
+                <div className="space-y-2.5 max-w-2xl">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold tracking-[0.08em] uppercase text-[#EBD8A2]">
+                    {isSuperAdmin ? <Crown className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+                    <span>{isSuperAdmin ? 'Super Admin Backend Console' : 'Admin Backend Console'}</span>
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                    Welcome back, {user.fullName}
+                  </h1>
+                  <p className="text-sm text-[#D6E5DD] leading-relaxed">
+                    Full control across {school.schoolName} ({school.currentTerm} {school.academicYear}) — users, students, classes, fees &amp; receipts, attendance, report cards, timetables, enquiries, and school branding.
+                  </p>
+                </div>
+
+                {/* Collection Progress Summary */}
+                <div className="bg-white/10 border border-white/15 rounded-xl p-5 min-w-[260px] lg:w-[300px] space-y-3 shrink-0">
+                  <div className="flex items-end justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-[#C6DCD0]">Term Fee Collection</p>
+                      <p className="text-3xl font-bold tabular-nums text-[#EBD8A2]">
+                        {collectionRate}%
+                      </p>
+                    </div>
+                    <div className="text-right text-xs text-[#D6E5DD] tabular-nums">
+                      <p className="font-semibold text-white">{formatUsd(totalCollected)}</p>
+                      <p>of {formatUsd(totalCharged)}</p>
+                    </div>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className="h-full bg-[#C9972C] rounded-full transition-all duration-500"
+                      style={{ width: `${collectionRate}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-[#C6DCD0] tabular-nums">
+                    {classes.length} classes · {portalUsers.length} portal accounts · {payments.length} receipts
+                  </p>
+                </div>
+              </section>
+
+              {/* Fresh School Setup Prompt */}
+              {(classes.length === 0 || students.length === 0) && (
+                <div className="bg-[#FCF8EE] border border-[#E5D29A] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-bold text-[#0B3D2E]">Quick Setup Checklist</h2>
+                    <p className="text-sm text-[#4F635B] mt-0.5">
+                      Create your Form 1–6 classes first, add teacher and staff logins, then enroll students.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('classes')}
+                      className="px-4 py-2 bg-[#0F5132] text-white font-semibold text-xs rounded-lg cursor-pointer"
+                    >
+                      Add Classes &amp; Teachers
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('users')}
+                      className="px-4 py-2 bg-[#C9972C] text-[#06281E] font-bold text-xs rounded-lg cursor-pointer"
+                    >
+                      Add User Accounts
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Actions Bar */}
+              <section className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                {[
+                  { label: 'Add User', icon: <UserCheck className="w-4 h-4" />, onClick: () => setActiveTab('users') },
+                  { label: 'Add Student', icon: <Plus className="w-4 h-4" />, onClick: openAddStudent },
+                  { label: 'Payments', icon: <DollarSign className="w-4 h-4" />, onClick: () => { setFeesInitialTab('fees'); setActiveTab('fees'); } },
+                  { label: 'Attendance', icon: <CheckSquare className="w-4 h-4" />, onClick: () => { setAcademicsInitialTab('attendance'); setActiveTab('academics'); } },
+                  { label: 'Enter Marks', icon: <BookOpen className="w-4 h-4" />, onClick: () => { setAcademicsInitialTab('marks'); setActiveTab('academics'); } },
+                  { label: 'Enquiries', icon: <Inbox className="w-4 h-4" />, onClick: () => setActiveTab('enquiries') },
+                  { label: 'Export Excel', icon: <FileSpreadsheet className="w-4 h-4" />, onClick: () => exportStudentsToExcel(students, school.schoolName) },
+                  { label: 'Settings', icon: <Settings className="w-4 h-4" />, onClick: () => setActiveTab('settings') },
+                ].map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={action.onClick}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3.5 px-2 bg-white hover:bg-[#EBF3EE] border border-[#DDE8E2] rounded-xl text-xs font-semibold text-[#0B3D2E] transition-colors cursor-pointer"
+                  >
+                    <span className="text-[#0F5132]">{action.icon}</span>
+                    <span className="truncate">{action.label}</span>
+                  </button>
+                ))}
+              </section>
+
+              {/* Executive KPI Grid */}
+              <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
                   <p className="text-xs font-semibold text-[#4F635B]">Total Students</p>
                   <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums mt-2">
@@ -593,24 +867,30 @@ export function AdminDashboard({
                   </p>
                 </div>
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Total Teachers</p>
+                  <p className="text-xs font-semibold text-[#4F635B]">Teachers</p>
                   <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums mt-2">
                     {teachers.length}
                   </p>
                 </div>
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
+                  <p className="text-xs font-semibold text-[#4F635B]">Portal Users</p>
+                  <p className="text-2xl sm:text-3xl font-bold text-[#0B3D2E] tabular-nums mt-2">
+                    {portalUsers.length}
+                  </p>
+                </div>
+                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
                   <p className="text-xs font-semibold text-[#4F635B]">Fees Collected</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#0F5132] tabular-nums mt-2">
+                  <p className="text-xl sm:text-2xl font-bold text-[#0F5132] tabular-nums mt-2">
                     {formatUsd(totalCollected)}
                   </p>
                 </div>
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <p className="text-xs font-semibold text-[#4F635B]">Outstanding Balance</p>
-                  <p className="text-2xl sm:text-3xl font-bold text-[#996B0C] tabular-nums mt-2">
+                  <p className="text-xs font-semibold text-[#4F635B]">Outstanding</p>
+                  <p className="text-xl sm:text-2xl font-bold text-[#996B0C] tabular-nums mt-2">
                     {formatUsd(totalOutstanding)}
                   </p>
                 </div>
-                <div className="col-span-2 lg:col-span-1 bg-white border border-[#DDE8E2] rounded-xl p-5">
+                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
                   <p className="text-xs font-semibold text-[#4F635B]">Not Paid Yet</p>
                   <p className="text-2xl sm:text-3xl font-bold text-red-700 tabular-nums mt-2">
                     {unpaidCount}
@@ -621,12 +901,21 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              {/* Charts */}
+              {/* Charts Row */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <h2 className="text-lg font-bold text-[#0B3D2E] mb-4">
-                    Fees Collected vs Outstanding (USD)
-                  </h2>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <h2 className="text-lg font-bold text-[#0B3D2E]">
+                      Fees Collected vs Outstanding (USD)
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('fees')}
+                      className="text-xs font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                    >
+                      Open Fees Desk
+                    </button>
+                  </div>
                   <div className="h-72 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={feesByClassData}>
@@ -643,9 +932,18 @@ export function AdminDashboard({
                 </div>
 
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5">
-                  <h2 className="text-lg font-bold text-[#0B3D2E] mb-4">
-                    Class Academic Performance (%)
-                  </h2>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <h2 className="text-lg font-bold text-[#0B3D2E]">
+                      Class Academic Performance (%)
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => { setAcademicsInitialTab('marks'); setActiveTab('academics'); }}
+                      className="text-xs font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                    >
+                      Open Marks Desk
+                    </button>
+                  </div>
                   <div className="h-72 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={performanceByClassData}>
@@ -660,14 +958,132 @@ export function AdminDashboard({
                 </div>
               </div>
 
+              {/* 3-Column Operations Strip */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Payment Methods Breakdown */}
+                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[#0B3D2E]">Payment Channels</h2>
+                    <span className="text-xs font-semibold text-[#4F635B] tabular-nums">
+                      {payments.length} receipts
+                    </span>
+                  </div>
+                  <div className="space-y-3.5">
+                    {paymentMethodTotals.map((item) => {
+                      const pct =
+                        totalReceiptsAmount > 0
+                          ? Math.round((item.total / totalReceiptsAmount) * 100)
+                          : 0;
+                      return (
+                        <div key={item.method} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="font-semibold text-[#17241F]">
+                              {item.method}{' '}
+                              <span className="text-xs font-normal text-[#4F635B]">
+                                ({item.count})
+                              </span>
+                            </span>
+                            <span className="font-bold text-[#0F5132] tabular-nums">
+                              {formatUsd(item.total)}
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[#EBF3EE] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#0F5132]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Recent Fee Receipts */}
+                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[#0B3D2E]">Recent Payments</h2>
+                    <button
+                      type="button"
+                      onClick={() => { setFeesInitialTab('receipts'); setActiveTab('fees'); }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                    >
+                      All receipts <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {payments.length === 0 ? (
+                    <p className="text-sm text-[#4F635B] py-6 text-center">
+                      No payments recorded yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#E6EFEA]">
+                      {payments.slice(0, 5).map((p) => (
+                        <div key={p.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#0B3D2E] truncate">{p.studentName}</p>
+                            <p className="text-xs text-[#4F635B] truncate">
+                              {p.receiptNumber} · {p.method} · {p.date}
+                            </p>
+                          </div>
+                          <p className="font-bold text-[#0F5132] tabular-nums shrink-0">
+                            {formatUsd(p.amount)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Portal Users Breakdown */}
+                <div className="bg-white border border-[#DDE8E2] rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-[#0B3D2E]">Portal Accounts</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('users')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                    >
+                      Manage <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="divide-y divide-[#E6EFEA] text-sm">
+                    {(
+                      [
+                        ['admin', 'Admins & Super Admin'],
+                        ['bursar', 'Bursars'],
+                        ['teacher', 'Teachers'],
+                        ['student', 'Students'],
+                        ['parent', 'Parents'],
+                      ] as const
+                    ).map(([role, label]) => (
+                      <div key={role} className="py-2.5 flex items-center justify-between">
+                        <span className="text-[#3B4E46] font-medium">{label}</span>
+                        <span className="font-bold text-[#0B3D2E] tabular-nums">
+                          {roleBreakdown[role]}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Enquiries Preview */}
               {enquiries.length > 0 && (
                 <div className="bg-white border border-[#DDE8E2] rounded-xl p-5 sm:p-6">
-                  <h2 className="text-lg font-bold text-[#0B3D2E] mb-4">
-                    Recent Admissions &amp; Contact Enquiries
-                  </h2>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <h2 className="text-lg font-bold text-[#0B3D2E]">
+                      Recent Admissions &amp; Contact Enquiries
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('enquiries')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                    >
+                      View Inbox ({enquiries.length}) <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   <div className="divide-y divide-[#E6EFEA]">
-                    {enquiries.slice(0, 5).map((enq) => (
+                    {enquiries.slice(0, 4).map((enq) => (
                       <div key={enq.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <p className="font-semibold text-[#0B3D2E]">
@@ -1179,6 +1595,50 @@ export function AdminDashboard({
                     className="w-full h-11 px-3.5 rounded-lg border border-[#C8D8D0] text-sm"
                   />
                 </label>
+
+                <div className="pt-3 border-t border-[#E6EFEA] space-y-4">
+                  <h2 className="text-base font-bold text-[#0B3D2E]">Public Website Content</h2>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold">Home Headline</span>
+                    <input
+                      type="text"
+                      value={settingsDraft.welcomeTitle}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, welcomeTitle: e.target.value })}
+                      className="w-full h-11 px-3.5 rounded-lg border border-[#C8D8D0] text-sm"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold">Welcome Message</span>
+                    <textarea
+                      rows={3}
+                      value={settingsDraft.welcomeMessage}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, welcomeMessage: e.target.value })}
+                      className="w-full p-3 rounded-lg border border-[#C8D8D0] text-sm"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold">About Page Text</span>
+                    <textarea
+                      rows={3}
+                      value={settingsDraft.aboutText}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, aboutText: e.target.value })}
+                      className="w-full p-3 rounded-lg border border-[#C8D8D0] text-sm"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-sm font-semibold">Admissions Page Text</span>
+                    <textarea
+                      rows={3}
+                      value={settingsDraft.admissionsText}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, admissionsText: e.target.value })}
+                      className="w-full p-3 rounded-lg border border-[#C8D8D0] text-sm"
+                    />
+                  </label>
+                </div>
 
                 <div className="pt-2">
                   <button

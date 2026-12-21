@@ -8,9 +8,15 @@ import { ParentDashboard } from './components/ParentDashboard';
 import { PublicPage, PublicWebsite } from './components/PublicWebsite';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { StudentDashboard } from './components/StudentDashboard';
-import { fetchClasses, fetchSchoolSettings, fetchUserProfile } from './lib/db';
+import {
+  createUserProfile,
+  fetchClasses,
+  fetchSchoolSettings,
+  fetchUserProfile,
+  updateUserProfileByAdmin,
+} from './lib/db';
 import { auth, testConnection } from './lib/firebase';
-import { DEFAULT_SCHOOL_SETTINGS } from './lib/defaults';
+import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_SCHOOL_SETTINGS } from './lib/defaults';
 import { SchoolClass, SchoolSettings, UserProfile } from './types';
 
 type AppView = 'public' | 'auth' | 'dashboard';
@@ -35,7 +41,31 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         try {
-          const profile = await fetchUserProfile(fbUser.uid);
+          let profile = await fetchUserProfile(fbUser.uid);
+          const isSuperAdminOwner =
+            fbUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+            fbUser.emailVerified;
+
+          if (!profile && isSuperAdminOwner) {
+            profile = {
+              uid: fbUser.uid,
+              fullName: fbUser.displayName || 'Super Admin',
+              email: fbUser.email || BOOTSTRAPPED_ADMIN_EMAIL,
+              phone: fbUser.phoneNumber || '',
+              role: 'admin',
+              childAdmissionNumbers: [],
+            };
+            await createUserProfile(profile);
+          } else if (profile && isSuperAdminOwner && profile.role !== 'admin') {
+            await updateUserProfileByAdmin(fbUser.uid, {
+              fullName: profile.fullName,
+              phone: profile.phone,
+              role: 'admin',
+              childAdmissionNumbers: profile.childAdmissionNumbers || [],
+            });
+            profile = { ...profile, role: 'admin' };
+          }
+
           if (profile) {
             setUserProfile(profile);
             setView('dashboard');

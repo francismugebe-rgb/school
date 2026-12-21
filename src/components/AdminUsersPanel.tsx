@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
+  Crown,
   KeyRound,
   Pencil,
   Plus,
@@ -14,6 +15,7 @@ import {
   saveTeacher,
   updateUserProfileByAdmin,
 } from '../lib/db';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/defaults';
 import { auth, createAuthUserAsAdmin } from '../lib/firebase';
 import { SchoolClass, Student, UserProfile, UserRole } from '../types';
 
@@ -235,9 +237,16 @@ export function AdminUsersPanel({
     }
   };
 
+  const isSuperAdminAccount = (u: UserProfile) =>
+    u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
   const handleDelete = async (u: UserProfile) => {
     if (u.uid === currentAdminUid) {
       onToast('You cannot delete your own active Admin account.');
+      return;
+    }
+    if (isSuperAdminAccount(u)) {
+      onToast('The Super Admin owner account cannot be removed.');
       return;
     }
     await deleteUserProfile(u.uid);
@@ -322,16 +331,22 @@ export function AdminUsersPanel({
             {filteredUsers.map((u) => (
               <tr key={u.uid} className="hover:bg-[#F7FAF8]">
                 <td className="py-3.5 px-4">
-                  <p className="font-semibold text-[#0B3D2E]">
-                    {u.fullName}
+                  <p className="font-semibold text-[#0B3D2E] flex items-center gap-1.5 flex-wrap">
+                    <span>{u.fullName}</span>
+                    {isSuperAdminAccount(u) && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7C5607]">
+                        <Crown className="w-3.5 h-3.5 text-[#C9972C]" />
+                        Super Admin
+                      </span>
+                    )}
                     {u.uid === currentAdminUid && (
-                      <span className="text-xs font-normal text-[#7C5607]"> · You</span>
+                      <span className="text-xs font-normal text-[#4F635B]">· You</span>
                     )}
                   </p>
                   <p className="text-xs text-[#4F635B]">{u.email}</p>
                 </td>
                 <td className="py-3.5 px-4 font-semibold text-[#0F5132]">
-                  {ROLE_LABELS[u.role]}
+                  {isSuperAdminAccount(u) ? 'Super Admin' : ROLE_LABELS[u.role]}
                 </td>
                 <td className="py-3.5 px-4 tabular-nums text-[#3B4E46]">
                   {u.phone || '-'}
@@ -373,7 +388,7 @@ export function AdminUsersPanel({
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
-                    {u.uid !== currentAdminUid && (
+                    {u.uid !== currentAdminUid && !isSuperAdminAccount(u) && (
                       <button
                         type="button"
                         onClick={() => handleDelete(u)}

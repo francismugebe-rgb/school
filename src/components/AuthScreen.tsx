@@ -6,7 +6,7 @@ import {
   signInWithPopup,
 } from 'firebase/auth';
 import { ArrowLeft, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react';
-import { createUserProfile, fetchUserProfile } from '../lib/db';
+import { createUserProfile, fetchUserProfile, updateUserProfileByAdmin } from '../lib/db';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/defaults';
 import { auth, firebaseProjectId, googleProvider } from '../lib/firebase';
 import { SchoolSettings, UserProfile } from '../types';
@@ -63,18 +63,27 @@ export function AuthScreen({ school, initialMode, onBackHome, onAuthComplete }: 
     try {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       let profile = await fetchUserProfile(cred.user.uid);
+      const isOwner =
+        cred.user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+        cred.user.emailVerified;
       if (!profile) {
-        const isOwner =
-          cred.user.email === BOOTSTRAPPED_ADMIN_EMAIL && cred.user.emailVerified;
         profile = {
           uid: cred.user.uid,
-          fullName: cred.user.displayName || email.split('@')[0],
+          fullName: cred.user.displayName || (isOwner ? 'Super Admin' : email.split('@')[0]),
           email: cred.user.email || email.trim(),
           phone: '',
           role: isOwner ? 'admin' : 'parent',
           childAdmissionNumbers: [],
         };
         await createUserProfile(profile);
+      } else if (isOwner && profile.role !== 'admin') {
+        await updateUserProfileByAdmin(cred.user.uid, {
+          fullName: profile.fullName,
+          phone: profile.phone,
+          role: 'admin',
+          childAdmissionNumbers: profile.childAdmissionNumbers || [],
+        });
+        profile = { ...profile, role: 'admin' };
       }
       onAuthComplete(profile);
     } catch (err) {
@@ -147,18 +156,27 @@ export function AuthScreen({ school, initialMode, onBackHome, onAuthComplete }: 
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       let profile = await fetchUserProfile(cred.user.uid);
+      const isOwner =
+        cred.user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
+        cred.user.emailVerified;
       if (!profile) {
-        const isOwner =
-          cred.user.email === BOOTSTRAPPED_ADMIN_EMAIL && cred.user.emailVerified;
         profile = {
           uid: cred.user.uid,
-          fullName: cred.user.displayName || 'School User',
+          fullName: cred.user.displayName || (isOwner ? 'Super Admin' : 'School User'),
           email: cred.user.email || '',
           phone: cred.user.phoneNumber || '',
           role: isOwner ? 'admin' : 'parent',
           childAdmissionNumbers: [],
         };
         await createUserProfile(profile);
+      } else if (isOwner && profile.role !== 'admin') {
+        await updateUserProfileByAdmin(cred.user.uid, {
+          fullName: profile.fullName,
+          phone: profile.phone,
+          role: 'admin',
+          childAdmissionNumbers: profile.childAdmissionNumbers || [],
+        });
+        profile = { ...profile, role: 'admin' };
       }
       onAuthComplete(profile);
     } catch (err) {

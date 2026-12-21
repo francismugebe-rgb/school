@@ -42,6 +42,10 @@ interface BursarDashboardProps {
   user: UserProfile;
   onSignOut: () => void;
   onViewPublicSite: () => void;
+  embedded?: boolean;
+  embeddedSearch?: string;
+  initialTab?: 'fees' | 'receipts';
+  onDataChanged?: () => void;
 }
 
 export function BursarDashboard({
@@ -49,9 +53,14 @@ export function BursarDashboard({
   user,
   onSignOut,
   onViewPublicSite,
+  embedded = false,
+  embeddedSearch,
+  initialTab = 'fees',
+  onDataChanged,
 }: BursarDashboardProps) {
-  const [activeTab, setActiveTab] = useState('fees');
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [globalSearch, setGlobalSearch] = useState('');
+  const effectiveSearch = embedded ? (embeddedSearch ?? '') : globalSearch;
   const [loading, setLoading] = useState(true);
 
   const [students, setStudents] = useState<Student[]>([]);
@@ -105,7 +114,7 @@ export function BursarDashboard({
   const owingStudents = useMemo(() => students.filter((s) => s.balance > 0), [students]);
 
   const filteredStudents = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     return students.filter((s) => {
       if (classFilter !== 'all' && s.classId !== classFilter) return false;
       if (statusFilter === 'owing' && s.balance <= 0) return false;
@@ -119,10 +128,10 @@ export function BursarDashboard({
         s.parentName.toLowerCase().includes(q)
       );
     });
-  }, [students, classFilter, statusFilter, globalSearch]);
+  }, [students, classFilter, statusFilter, effectiveSearch]);
 
   const filteredPayments = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     return payments.filter((p) => {
       if (classFilter !== 'all' && p.classId !== classFilter) return false;
       if (!q) return true;
@@ -133,7 +142,7 @@ export function BursarDashboard({
         p.method.toLowerCase().includes(q)
       );
     });
-  }, [payments, classFilter, globalSearch]);
+  }, [payments, classFilter, effectiveSearch]);
 
   const openPayModal = (s: Student) => {
     setPayStudent(s);
@@ -172,6 +181,7 @@ export function BursarDashboard({
       setLatestReceipt({ payment, student: updatedStudent });
       setPayStudent(null);
       await loadAll();
+      onDataChanged?.();
     } finally {
       setSavingPayment(false);
     }
@@ -184,18 +194,34 @@ export function BursarDashboard({
     { id: 'timetable', label: 'Timetable', icon: <CalendarDays className="w-5 h-5" /> },
   ];
 
-  return (
-    <DashboardShell
-      school={school}
-      user={user}
-      tabs={tabs}
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      globalSearch={globalSearch}
-      onGlobalSearchChange={setGlobalSearch}
-      onSignOut={onSignOut}
-      onViewPublicSite={onViewPublicSite}
-    >
+  const innerContent = (
+    <>
+      {embedded && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 bg-[#EBF3EE] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setActiveTab('fees')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md transition-colors cursor-pointer ${
+                activeTab === 'fees' ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+              }`}
+            >
+              <DollarSign className="w-4 h-4" />
+              Fees &amp; Balances
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('receipts')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md transition-colors cursor-pointer ${
+                activeTab === 'receipts' ? 'bg-white text-[#0B3D2E] shadow-sm' : 'text-[#4F635B]'
+              }`}
+            >
+              <Receipt className="w-4 h-4" />
+              Receipts ({payments.length})
+            </button>
+          </div>
+        </div>
+      )}
       {latestReceipt && (
         <div className="mb-6 bg-[#E5F1EA] border border-[#0F5132]/30 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -589,7 +615,7 @@ export function BursarDashboard({
                 type="text"
                 value={payReference}
                 onChange={(e) => setPayReference(e.target.value)}
-                placeholder="e.g. EC260301X"
+                placeholder="Enter transaction reference"
                 className="w-full h-11 px-3 rounded-lg border border-[#C8D8D0] text-sm font-mono"
               />
             </label>
@@ -613,6 +639,26 @@ export function BursarDashboard({
           </form>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div>{innerContent}</div>;
+  }
+
+  return (
+    <DashboardShell
+      school={school}
+      user={user}
+      tabs={tabs}
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      globalSearch={globalSearch}
+      onGlobalSearchChange={setGlobalSearch}
+      onSignOut={onSignOut}
+      onViewPublicSite={onViewPublicSite}
+    >
+      {innerContent}
     </DashboardShell>
   );
 }
